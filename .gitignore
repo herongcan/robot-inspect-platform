@@ -1,0 +1,13 @@
+# 项目排除路径
+/robot-application/device-application/target/
+/robot-application/user-application/target/
+/robot-common/common-core/target/
+/robot-common/common-mq/target/
+/robot-common/common-security/target/
+/robot-common/common-web/target/
+/robot-gateway/target/
+/robot-infrastructure/infrastructure-mqtt/target/
+/robot-infrastructure/infrastructure-mysql/target/
+/robot-interfaces/rest-api/target/
+/robot-platform/target/
+/robot-simulator/target/

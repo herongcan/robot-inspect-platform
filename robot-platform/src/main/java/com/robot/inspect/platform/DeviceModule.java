@@ -1,0 +1,26 @@
+package com.robot.inspect.platform;
+
+import com.robot.inspect.common.device.DeviceBroker;
+import com.robot.inspect.mqtt.EmqxDeviceBroker;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.ComponentScan;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.scheduling.annotation.EnableScheduling;
+
+import java.net.URI;
+
+@Configuration(proxyBeanMethods = false)
+@ConditionalOnProperty(name = "EMQX_DASHBOARD_PASSWORD")
+@EnableScheduling
+@ComponentScan("com.robot.inspect.device")
+class DeviceModule {
+    @Bean
+    DeviceBroker deviceBroker(Environment env) {
+        String endpoint = env.getProperty("ROBOT_EMQX_URL",
+                "http://127.0.0.1:" + env.getProperty("EMQX_API_PORT", "18083"));
+        return new EmqxDeviceBroker(URI.create(endpoint), env.getProperty("ROBOT_EMQX_USER", "admin"),
+                env.getRequiredProperty("EMQX_DASHBOARD_PASSWORD"));
+    }
+}

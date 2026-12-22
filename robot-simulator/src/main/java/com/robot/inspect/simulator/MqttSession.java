@@ -1,0 +1,124 @@
+package com.robot.inspect.simulator;
+
+import org.eclipse.paho.client.mqttv3.MqttClient;
+import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
+import org.eclipse.paho.client.mqttv3.MqttException;
+import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
+
+import javax.net.ssl.SSLSocketFactory;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+final class MqttSession implements AutoCloseable {
+    private static final int CONNECT_SECONDS = 5;
+    private static final long OPERATION_MILLIS = 15000;
+    private static final long DISCONNECT_MILLIS = 1000;
+    private static final System.Logger LOG = System.getLogger(MqttSession.class.getName());
+    private final SimulatorConfig config;
+    private final SimulatorConfig.Device device;
+    private final SSLSocketFactory tls;
+    private MqttClient client;
+    private SequenceStore sequence;
+    private ScheduledExecutorService timer;
+
+    MqttSession(SimulatorConfig config, SimulatorConfig.Device device, SSLSocketFactory tls) {
+        this.config = config;
+        this.device = device;
+        this.tls = tls;
+    }
+
+    synchronized boolean isRunning() {
+        return timer != null && client.isConnected();
+    }
+
+    synchronized void start() throws IOException, MqttException {
+        if (client != null) {
+            throw new IllegalStateException("Stop device before restarting");
+        }
+        try {
+            sequence = SequenceStore.open(config.stateDirectory(), device.deviceId());
+            client = new MqttClient(config.brokerUri(), device.deviceId(), new MemoryPersistence());
+            client.setTimeToWait(OPERATION_MILLIS);
+            connect();
+            publish();
+            var scheduler = Executors.newSingleThreadScheduledExecutor(
+                    Thread.ofPlatform().name("heartbeat-" + device.deviceId()).factory());
+            timer = scheduler;
+            scheduler.scheduleWithFixedDelay(() -> tick(scheduler), config.heartbeatSeconds(),
+                    config.heartbeatSeconds(), TimeUnit.SECONDS);
+        } catch (IOException | MqttException | RuntimeException failure) {
+            close();
+            throw failure;
+        }
+    }
+
+    private void connect() throws MqttException {
+        var options = new MqttConnectOptions();
+        options.setMqttVersion(MqttConnectOptions.MQTT_VERSION_3_1_1);
+        options.setSocketFactory(tls);
+        options.setHttpsHostnameVerificationEnabled(true);
+        options.setUserName(device.deviceId());
+        options.setCleanSession(true);
+        options.setAutomaticReconnect(false);
+        options.setConnectionTimeout(CONNECT_SECONDS);
+        char[] secret = device.readSecret();
+        try {
+            options.setPassword(secret);
+            client.connect(options);
+        } finally {
+            Arrays.fill(secret, '\0');
+            Arrays.fill(options.getPassword(), '\0');
+        }
+    }
+
+    private synchronized void tick(ScheduledExecutorService source) {
+        if (timer != source) {
+            return;
+        }
+        try {
+            publish();
+        } catch (IOException | MqttException | RuntimeException failure) {
+            LOG.log(System.Logger.Level.ERROR, "Heartbeat stopped deviceId={0} error={1}",
+                    device.deviceId(), failure.getClass().getSimpleName());
+            close();
+        }
+    }
+
+    private void publish() throws IOException, MqttException {
+        long reserved = sequence.next();
+        byte[] frame = device.protocolType().encode(device.deviceId(), reserved, System.currentTimeMillis());
+        client.publish("robot/" + device.deviceId() + "/heartbeat", frame, 1, false);
+    }
+
+    @Override
+    public synchronized void close() {
+        if (timer != null) {
+            timer.shutdown();
+            timer = null;
+        }
+        if (client != null) {
+            try {
+                client.disconnectForcibly(0, DISCONNECT_MILLIS, client.isConnected());
+            } catch (MqttException failure) {
+                LOG.log(System.Logger.Level.WARNING, "Disconnect failed deviceId={0}", device.deviceId());
+            }
+            try {
+                client.close(true);
+            } catch (MqttException failure) {
+                LOG.log(System.Logger.Level.WARNING, "Client close failed deviceId={0}", device.deviceId());
+            }
+            client = null;
+        }
+        if (sequence != null) {
+            try {
+                sequence.close();
+            } catch (IOException failure) {
+                LOG.log(System.Logger.Level.WARNING, "Sequence close failed deviceId={0}", device.deviceId());
+            }
+            sequence = null;
+        }
+    }
+}

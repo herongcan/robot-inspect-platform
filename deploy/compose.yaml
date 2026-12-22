@@ -1,0 +1,74 @@
+name: robot-inspect
+services:
+  mysql:
+    image: mysql:8.0
+    command: ["--default-time-zone=+00:00"]
+    environment:
+      MYSQL_DATABASE: robot_inspect
+      MYSQL_USER: robot
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?required}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?required}
+    ports: ["127.0.0.1:${MYSQL_PORT:-13306}:3306"]
+    volumes: [mysql-data:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -urobot robot_inspect -e 'SELECT 1'"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?required}
+    command: ["sh","-ec","umask 077; printf 'requirepass %s\\n' \"$$REDIS_PASSWORD\" > /tmp/local.conf; exec redis-server /tmp/local.conf --appendonly yes"]
+    ports: ["127.0.0.1:${REDIS_PORT:-16379}:6379"]
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ["CMD-SHELL","REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep PONG"]
+      interval: 5s
+      retries: 15
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: robot
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?required}
+    ports: ["127.0.0.1:${AMQP_PORT:-15672}:5672"]
+    volumes: [rabbit-data:/var/lib/rabbitmq]
+    healthcheck:
+      test: ["CMD","rabbitmq-diagnostics","-q","ping"]
+      interval: 8s
+      retries: 20
+  tdengine:
+    image: tdengine/tdengine:3.3.0.0
+    hostname: tdengine
+    ports: ["127.0.0.1:${TD_PORT:-16041}:6041"]
+    volumes: [td-data:/var/lib/taos]
+    healthcheck:
+      test: ["CMD-SHELL","taos -s 'show databases;' | grep information_schema"]
+      interval: 8s
+      retries: 20
+  emqx:
+    image: ${EMQX_REPOSITORY:-emqx/emqx}:5.8.8
+    hostname: emqx
+    environment:
+      EMQX_NODE__NAME: emqx@emqx
+      EMQX_NODE__COOKIE: ${EMQX_COOKIE:?required}
+      EMQX_DASHBOARD__DEFAULT_PASSWORD: ${EMQX_DASHBOARD_PASSWORD:?required}
+    ports:
+      - "127.0.0.1:${MQTTS_PORT:-18883}:8883"
+      - "127.0.0.1:${EMQX_API_PORT:-18083}:18083"
+    volumes:
+      - ./emqx/emqx.conf:/opt/emqx/etc/emqx.conf:ro
+      - ./emqx/acl.conf:/opt/emqx/etc/acl.conf:ro
+      - ./runtime/tls:/opt/emqx/etc/local-tls:ro
+      - emqx-data:/opt/emqx/data
+    healthcheck:
+      test: ["CMD-SHELL","curl -fsS http://127.0.0.1:18083/status | grep -q 'emqx is running'"]
+      interval: 8s
+      retries: 20
+volumes:
+  mysql-data:
+  redis-data:
+  rabbit-data:
+  td-data:
+  emqx-data:
