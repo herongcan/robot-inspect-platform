@@ -11,6 +11,10 @@
     <artifactId>common-mq</artifactId>
     <dependencies>
         <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-amqp</artifactId>
+        </dependency>
+        <dependency>
             <groupId>com.robot.inspect</groupId>
             <artifactId>common-core</artifactId>
         </dependency>

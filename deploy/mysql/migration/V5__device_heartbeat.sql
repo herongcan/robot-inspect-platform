@@ -1,0 +1,13 @@
+CREATE TABLE device_heartbeat (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    device_id VARCHAR(64) NOT NULL,
+    credential_version INT NOT NULL,
+    message_id VARCHAR(128) NOT NULL,
+    heartbeat_sequence BIGINT NOT NULL,
+    event_ms BIGINT NOT NULL,
+    received_ms BIGINT NOT NULL,
+    version BIGINT NOT NULL DEFAULT 0,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    UNIQUE (device_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

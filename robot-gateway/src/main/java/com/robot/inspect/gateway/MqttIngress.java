@@ -1,0 +1,175 @@
+package com.robot.inspect.gateway;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.robot.inspect.common.mq.Uplink;
+import io.micrometer.core.instrument.MeterRegistry;
+import jakarta.annotation.PreDestroy;
+import org.eclipse.paho.client.mqttv3.*;
+import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.amqp.core.MessageBuilder;
+import org.springframework.amqp.core.MessageDeliveryMode;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.actuate.health.Health;
+import org.springframework.boot.actuate.health.HealthIndicator;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.core.env.Environment;
+import org.springframework.stereotype.Component;
+
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManagerFactory;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyStore;
+import java.security.cert.CertificateFactory;
+import java.util.concurrent.TimeUnit;
+
+@Component
+@ConditionalOnProperty(name = "robot.ingress.enabled", havingValue = "true")
+final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, HealthIndicator {
+    private static final Logger LOG = LoggerFactory.getLogger(MqttIngress.class);
+    private final DeviceAdapterRegistry registry;
+    private final RabbitTemplate rabbit;
+    private final ObjectMapper json;
+    private final MeterRegistry metrics;
+    private final Environment env;
+    private MqttClient client;
+    private Path directory;
+    private volatile boolean subscribed;
+
+    @Override
+    public Health health() {
+        return subscribed && client.isConnected() ? Health.up().build() : Health.down().build();
+    }
+
+    MqttIngress(DeviceAdapterRegistry registry, RabbitTemplate rabbit, ObjectMapper json,
+                MeterRegistry metrics, Environment env) {
+        this.registry = registry;
+        this.rabbit = rabbit;
+        this.json = json;
+        this.metrics = metrics;
+        this.env = env;
+    }
+
+    @Override
+    public void run(ApplicationArguments args) throws Exception {
+        KeyStore trust = KeyStore.getInstance(KeyStore.getDefaultType());
+        trust.load(null, null);
+        try (var input = Files.newInputStream(Path.of(env.getRequiredProperty("ROBOT_MQTT_CA")))) {
+            trust.setCertificateEntry("broker", CertificateFactory.getInstance("X.509").generateCertificate(input));
+        }
+        var managers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        managers.init(trust);
+        var tls = SSLContext.getInstance("TLS");
+        tls.init(null, managers.getTrustManagers(), null);
+        var options = new MqttConnectOptions();
+        options.setSocketFactory(tls.getSocketFactory());
+        options.setHttpsHostnameVerificationEnabled(true);
+        options.setMqttVersion(MqttConnectOptions.MQTT_VERSION_3_1_1);
+        options.setConnectionTimeout(5);
+        options.setCleanSession(false);
+        options.setAutomaticReconnect(true);
+        options.setUserName(env.getRequiredProperty("ROBOT_MQTT_USER"));
+        options.setPassword(env.getRequiredProperty("ROBOT_MQTT_PASSWORD").toCharArray());
+        String uri = "ssl://" + env.getProperty("ROBOT_MQTT_HOST", "localhost") + ":" + env.getProperty("MQTTS_PORT", "18883");
+        directory = Files.createDirectories(Path.of(env.getRequiredProperty("ROBOT_MQTT_STATE")));
+        client = new MqttClient(uri, options.getUserName(), new MemoryPersistence());
+        client.setTimeToWait(10000);
+        client.setCallback(this);
+        metrics.gauge("robot.mqtt.connected", client, connection -> connection.isConnected() ? 1 : 0);
+        client.connect(options);
+        subscribe();
+    }
+
+    private void subscribe() throws MqttException {
+        int[] granted = client.subscribeWithResponse(new String[]{"robot/+/heartbeat", "robot/+/telemetry"},
+                new int[]{1, 1}).getGrantedQos();
+        if (granted.length != 2 || granted[0] != 1 || granted[1] != 1) {
+            throw new IllegalStateException("Missing MQTT grants");
+        }
+        subscribed = true;
+    }
+
+    @Override
+    public void connectComplete(boolean reconnect, String uri) {
+        if (reconnect) {
+            try {
+                subscribe();
+            } catch (MqttException | IllegalStateException failure) {
+                LOG.error("MQTT resubscription failed");
+                metrics.counter("robot.mqtt.subscription.failures").increment();
+            }
+        }
+    }
+
+    @Override
+    public void messageArrived(String topic, MqttMessage packet) throws Exception {
+        long received = System.currentTimeMillis();
+        String[] parts = topic.split("/", -1);
+        if (packet.isRetained() || parts.length != 3 || !parts[1].matches("rb-[0-9a-f]{32}")) {
+            metrics.counter("robot.ingress.rejected").increment();
+            return;
+        }
+        String id = parts[1];
+        var pending = new IngressReceipt(directory, packet.getId());
+        try {
+            received = pending.receive(topic, packet.getPayload(), received);
+            var reply = (byte[]) rabbit.convertSendAndReceive(Uplink.PROFILE, id);
+            if (reply == null) {
+                throw new IllegalStateException("Device lookup timed out");
+            }
+            var profile = json.readValue(reply, Uplink.Profile.class);
+            DeviceMessage frame;
+            try {
+                var registered = new RegisteredDevice(id, profile.protocolType(), true, profile.credentialVersion() > 0);
+                frame = registry.decodeUplink(registered, topic, packet.getPayload());
+                if (frame.messageId().length() > 128) {
+                    throw new IllegalArgumentException("Invalid message ID");
+                }
+            } catch (IllegalArgumentException invalid) {
+                metrics.counter("robot.ingress.rejected").increment();
+                pending.complete();
+                LOG.warn("Rejected uplink deviceId={}", id);
+                return;
+            }
+            var event = new Uplink(frame.messageId(), id, frame.messageType().name(), frame.timestamp(),
+                    frame.sequence(), frame.traceId(), frame.schemaVersion(), frame.payload(), frame.protocolType(),
+                    profile.credentialVersion(), received);
+            var message = MessageBuilder.withBody(json.writeValueAsBytes(event))
+                    .setDeliveryMode(MessageDeliveryMode.PERSISTENT).setMessageId(frame.messageId()).build();
+            var receipt = new CorrelationData();
+            rabbit.send(Uplink.STATUS, message, receipt);
+            if (!receipt.getFuture().get(5, TimeUnit.SECONDS).isAck() || receipt.getReturned() != null) {
+                throw new IllegalStateException("Unconfirmed status delivery");
+            }
+            pending.complete();
+            metrics.counter("robot.ingress.published").increment();
+            LOG.debug("Published deviceId={} messageId={} traceId={}", id, frame.messageId(), frame.traceId());
+        } catch (Exception failure) {
+            metrics.counter("robot.ingress.failures").increment();
+            LOG.error("MQTT delivery incomplete deviceId={} error={}", id, failure.getClass().getSimpleName());
+            throw failure;
+        }
+    }
+
+    @Override
+    public void connectionLost(Throwable cause) {
+        subscribed = false;
+        LOG.warn("MQTT disconnected");
+    }
+
+    @Override
+    public void deliveryComplete(IMqttDeliveryToken token) {}
+
+    @PreDestroy
+    void stop() throws MqttException {
+        if (client != null) {
+            client.disconnectForcibly(0, 1000, client.isConnected());
+            client.close(true);
+        }
+    }
+}

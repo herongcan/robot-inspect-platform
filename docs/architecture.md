@@ -28,6 +28,8 @@
 
 ## 3. Maven 多模块与归属
 
+默认由当前单 Agent 负责所有相关模块。表中角色是逻辑分工，模块分层、依赖方向和禁止跨域直读 Mapper 的规则始终有效。
+
 | 模块 | 内容 | 负责 Agent |
 |---|---|---|
 | `robot-common/*` | common-core / common-web / common-mq / common-security | 主 Agent（契约先行） |
@@ -46,11 +48,13 @@
 
 模块可按实现微调，但领域边界不得打破；跨模块调用只走对方暴露的应用服务接口或领域事件。
 
-## 4. 多 Agent 协作边界
+## 4. 按需协作边界
+
+仅在启用多人协作时使用下表分配文件。可由同一执行者兼任多个角色，按当前 CHG 明确归属。禁止列限制跨分工越界，不能据此阻止单 Agent 在目标内完成各层实现。
 
 | Agent | 负责范围 | 主要 Feature | 可写目录 | 禁止 |
 |---|---|---|---|---|
-| 主 Agent | 宪法、总架构、全局契约、Feature 审核、集成验收 | 全部 | `docs/`、`AGENTS.md`、`pom.xml`、`deploy/`、`robot-common/`、`specs/`、`changes/` 审核意见 | 不写业务实现代码 |
+| 项目负责人（默认当前会话） | 契约、业务实现、集成与独立验收 | 当前目标 | 目标涉及且未分派的文件 | 不与其他写者并发改同一文件 |
 | A 设备接入 | MQTT 3.1.1、EMQX 认证/ACL、DeviceAdapter、消息模型、PUBACK/应用层 ACK | F002、F006（接入侧） | `robot-gateway/`、`infrastructure-mqtt/`、`common-mq/` | 不改业务领域状态机 |
 | B 设备与地图 | 设备管理、凭证接口、地图/区域/点位/路线 | F001、F003 | `device-domain/`、`device-application/`、地图点位相关 | 不写调度与告警 |
 | C 任务调度 | 巡检计划、巡检任务、任务/点位状态机、资源匹配、并发控制、指令领域与调度 | F004、F005、F006（领域侧） | `patrol-domain/`（计划/任务）、`dispatch-domain/`、`command-application/` | 不改 MQTT 报文与告警模型 |
@@ -60,7 +64,7 @@
 
 协作硬规则（与 PRD §12 一致并补充）：
 1. 一个 CHG 同一时刻只有一个写入者；交接前回填命令与 AC 结果，接手方先重读工作区。
-2. 禁止多个 Agent 同时改同一核心文件；共享契约文件（`docs/api-contract.md`、`docs/message-model.md`、`docs/data-model.md`）只有主 Agent 可改，Agent 提变更须走主 Agent 审核。
+2. 共享契约由当前会话统一核对和维护；多人模式指定唯一写者，其他参与者先提交变更建议。
 3. 禁止创建重复领域模型；禁止擅引依赖；禁止用 Mock 替代最终真实链路。
 4. 不确定的业务规则先提问或给出设计决策，不得编造业务事实。
 5. 不得擅改冻结决策（`docs/constitution.md` 第十条）。

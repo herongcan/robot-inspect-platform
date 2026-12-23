@@ -158,6 +158,8 @@ class DeviceAcceptance(unittest.TestCase):
             path='devices/'+uid
             for reader in readers:
                 self.api('GET',path,reader)
+                self.api('GET',path+'/status',None,expected=401)
+                self.assertEqual(self.api('GET',path+'/status',reader)['onlineStatus'],'OFFLINE')
                 for suffix in ['enable','disable','credential/revoke','credential/rotate']:
                     self.api('POST',path+'/'+suffix,reader,None,key,403)
                 self.api('PUT',path,reader,{},None,403)

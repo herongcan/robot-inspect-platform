@@ -43,7 +43,8 @@ public class UserWebConfiguration {
                         .requestMatchers(publicEndpoints).permitAll()
                         .requestMatchers(paths.matcher(HttpMethod.GET, "/api/v1/auth/me"),
                                 paths.matcher(HttpMethod.GET, "/api/v1/devices"),
-                                paths.matcher(HttpMethod.GET, "/api/v1/devices/{deviceId}"))
+                                paths.matcher(HttpMethod.GET, "/api/v1/devices/{deviceId}"),
+                                paths.matcher(HttpMethod.GET, "/api/v1/devices/{deviceId}/status"))
                         .hasAnyAuthority(Role.ADMIN.name(), Role.OPERATOR.name(), Role.VIEWER.name())
                         .requestMatchers(paths.matcher(HttpMethod.GET, "/actuator/prometheus"),
                                 paths.matcher(HttpMethod.POST, "/api/v1/devices"),

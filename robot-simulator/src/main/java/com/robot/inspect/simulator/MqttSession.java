@@ -23,6 +23,21 @@ final class MqttSession implements AutoCloseable {
     private MqttClient client;
     private SequenceStore sequence;
     private ScheduledExecutorService timer;
+    private boolean telemetryOnly;
+    private byte[] latest;
+    private byte[] previous;
+
+    synchronized void telemetryOnly(boolean enabled) {
+        telemetryOnly = enabled;
+    }
+
+    synchronized void replayHeartbeat(boolean older) throws MqttException {
+        byte[] frame = older ? previous : latest;
+        if (!isRunning() || frame == null) {
+            throw new IllegalStateException("No captured heartbeat for active session");
+        }
+        client.publish("robot/" + device.deviceId() + "/heartbeat", frame, 1, false);
+    }
 
     MqttSession(SimulatorConfig config, SimulatorConfig.Device device, SSLSocketFactory tls) {
         this.config = config;
@@ -89,8 +104,15 @@ final class MqttSession implements AutoCloseable {
 
     private void publish() throws IOException, MqttException {
         long reserved = sequence.next();
+        if (telemetryOnly) {
+            byte[] data = device.protocolType().telemetry(device.deviceId(), reserved, System.currentTimeMillis());
+            client.publish("robot/" + device.deviceId() + "/telemetry", data, 1, false);
+            return;
+        }
         byte[] frame = device.protocolType().encode(device.deviceId(), reserved, System.currentTimeMillis());
         client.publish("robot/" + device.deviceId() + "/heartbeat", frame, 1, false);
+        previous = latest;
+        latest = frame;
     }
 
     @Override

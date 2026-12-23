@@ -98,3 +98,23 @@ docker compose -p robot-g105 --env-file deploy/runtime/local.env -f deploy/compo
 ```
 
 凭证只在注册或轮换成功响应中出现一次，调用方须安全接收，禁止在日志中打印。请求或响应丢失时先核查元数据和审计，不要盲目重复签发。启用设备不会恢复已吊销的凭证。管理操作无法核实时，先确认未决记录和代理状态；有迟到写风险时保留隔离，不直接清空操作表或改版本。V4 不保存设备密钥，迁移异常只允许保留恢复记录并前滚修正。
+
+## G1-06 · 正式注册、心跳与状态恢复
+
+使用 Java 21、已设置的 JAVA_HOME 和本机缓存镜像。按上文首次生成本地材料；如已存在，不覆盖。以下仅适用于新建的专用 Compose 项目，确认项目名、卷和映射端口未被使用。测试用 `docker run --rm` 分别启动全新 MySQL 8，另外三项由 Compose 提供。测试会重启该项目的 EMQX 并暂停、恢复其 RabbitMQ 应用，不能对共享环境执行。
+
+```sh
+export G106_PROJECT=robot-g106check
+dc() { docker compose -p "$G106_PROJECT" --env-file deploy/runtime/local.env -f deploy/compose.yaml "$@"; }
+dc up -d --pull never --wait emqx redis rabbitmq
+mvn -B -ntp clean verify
+python3 -B deploy/tests/device_acceptance.py -v
+python3 -B deploy/tests/heartbeat_acceptance.py -v
+dc down -v
+```
+
+最后一条仅回收上述新建项目及其测试卷。若镜像不在本机，先按环境说明获取固定版本。认证与设备测试共享基础夹具，不需要重跑前序 Goal。设备脚本验证 M1-01/04/05；心跳脚本验证 M1-02/03、轮换时的状态隔离和故障恢复。默认 10 秒心跳、30 秒离线；联验使用 1 秒和 5 秒，额外中断 RabbitMQ 超过 5 秒。不要把日志、运行目录或临时密钥加入版本库。
+
+接入默认关闭。正式装配时，平台和网关均配置 `ROBOT_INGRESS_ENABLED=true`、`SPRING_RABBITMQ_HOST/PORT/USERNAME/PASSWORD`（各自完整变量名前缀为 `SPRING_RABBITMQ_`），使用隔离、受信的虚拟主机和最小队列权限。先启动平台，沿用设备管理的 MySQL、JWT、EMQX 管理配置，另设 `SPRING_DATA_REDIS_HOST`、`SPRING_DATA_REDIS_PORT`、`SPRING_DATA_REDIS_PASSWORD`、`ROBOT_HEARTBEAT_TIMEOUT_SECONDS`。平台声明档案查询、状态消费和死信队列。死信队列 `robot.ingress.status.dead` 需监控和人工核实，故障消除前不盲目回投。
+
+网关另设 `ROBOT_MQTT_HOST`、`MQTTS_PORT`、`ROBOT_MQTT_CA`（可信 CA 文件）、`ROBOT_MQTT_USER`、`ROBOT_MQTT_PASSWORD` 和 `ROBOT_MQTT_STATE`（该网关身份独占、可写、跨重启保留的私有目录）。网关使用独立固定身份，不使用管理员或设备密钥；本阶段只授予 `robot/+/heartbeat`、`robot/+/telemetry` 订阅。QoS1 配合持久会话、发布确认与路由检查；QoS0 无重投保证。两端和 Redis 均须校时。接入只覆盖两种格式的心跳和电量，不替代完整遥测链路。

@@ -1,6 +1,8 @@
 package com.robot.inspect.device;
 
 import com.robot.inspect.common.device.DeviceBroker.Action;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -17,19 +19,35 @@ public class DeviceStore {
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
-    public DeviceStore(JdbcTemplate jdbc, Clock clock) {
+    private final long timeoutSeconds;
+    private final ApplicationEventPublisher events;
+
+    public DeviceStore(JdbcTemplate jdbc, Clock clock, ApplicationEventPublisher events,
+                       @Value("${robot.heartbeat.timeout-seconds:30}") long timeoutSeconds) {
+        this.events = events;
+        this.timeoutSeconds = timeoutSeconds;
         this.jdbc = jdbc;
         this.clock = clock;
     }
 
     Listing list(String id, String type, String mapId, String onlineStatus, long offset, int limit) {
-        var filters = new StringBuilder(" FROM robot_device WHERE 1=1");
+        long now = clock.millis();
+        var filters = new StringBuilder("""
+                 FROM (SELECT device.*, CASE WHEN device.enabled AND device.credential_status='ACTIVE'
+                    AND heartbeat.received_ms > ? AND heartbeat.received_ms <= ?
+                    THEN 'ONLINE' ELSE 'OFFLINE' END AS effective_online
+                    FROM robot_device device LEFT JOIN device_heartbeat heartbeat
+                      ON heartbeat.device_id=device.device_id
+                     AND heartbeat.credential_version=device.credential_version) profiles WHERE 1=1
+                """);
         var params = new ArrayList<Object>();
+        params.add(now - timeoutSeconds * 1000);
+        params.add(now);
         filter(filters, params, "device_id", id);
         filter(filters, params, "device_type", type);
         filter(filters, params, "map_id", mapId);
-        filter(filters, params, "online_status", onlineStatus);
-        long total = jdbc.queryForObject("SELECT COUNT(*)" + filters, Long.class, params.toArray());
+        filter(filters, params, "effective_online", onlineStatus);
+        long total = jdbc.queryForObject("SELECT COUNT(*) " + filters, Long.class, params.toArray());
         if (offset >= total) {
             return new Listing(total, List.of());
         }
@@ -38,7 +56,7 @@ public class DeviceStore {
         var capabilities = new HashMap<String, List<Capability>>();
         var profiles = jdbc.query("""
                 SELECT device_id,device_name,device_type,manufacturer,model,protocol_type,protocol_version,
-                    map_id,enabled,version,online_status,running_status,credential_status,credential_version,
+                    map_id,enabled,version,effective_online,running_status,credential_status,credential_version,
                     credential_created_at,credential_rotated_at
                 """ + filters + " ORDER BY id LIMIT ? OFFSET ?", (row, index) -> {
             String deviceId = row.getString(1);
@@ -126,6 +144,9 @@ public class DeviceStore {
                 UPDATE robot_device SET pending_operation_id=?,credential_status='PENDING',version=version+1
                 WHERE device_id=? AND pending_operation_id IS NULL AND credential_version=?
                 """, op.operationId(), op.deviceId(), op.expectedVersion()));
+        if (op.action() != Action.REGISTER) {
+            events.publishEvent(new DeviceStatus.AccessChanging(op.deviceId()));
+        }
     }
 
     void complete(Operation op) {

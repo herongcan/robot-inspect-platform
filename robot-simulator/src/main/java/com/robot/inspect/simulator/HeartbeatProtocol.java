@@ -17,15 +17,26 @@ public enum HeartbeatProtocol {
     }
 
     byte[] encode(String deviceId, long sequence, long timestamp) throws JsonProcessingException {
+        return encode(deviceId, sequence, timestamp, false);
+    }
+
+    byte[] telemetry(String deviceId, long sequence, long timestamp) throws JsonProcessingException {
+        return encode(deviceId, sequence, timestamp, true);
+    }
+
+    private byte[] encode(String deviceId, long sequence, long timestamp, boolean telemetry) throws JsonProcessingException {
         var frame = JSON.createObjectNode();
         frame.put(keys[0], UUID.randomUUID().toString());
         frame.put(keys[1], deviceId);
-        frame.put(keys[2], "HEARTBEAT");
+        frame.put(keys[2], telemetry ? "TELEMETRY" : "HEARTBEAT");
         frame.put(keys[3], timestamp);
         frame.put(keys[4], sequence);
         frame.put(keys[5], UUID.randomUUID().toString());
         frame.put(keys[6], "1.0");
-        frame.putObject(keys[7]);
+        var payload = frame.putObject(keys[7]);
+        if (telemetry) {
+            payload.put("batteryLevel", 100 - (int) (sequence % 101));
+        }
         frame.put(keys[8], name());
         return JSON.writeValueAsBytes(frame);
     }

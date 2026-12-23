@@ -50,22 +50,32 @@ public final class DeviceAdapterRegistry {
     }
 
     public DeviceMessage decodeHeartbeat(RegisteredDevice device, String topic, byte[] payload) {
-        if (device == null || !device.acceptsHeartbeat(topic)) {
-            throw new IllegalArgumentException("Unauthorized device or heartbeat topic");
+        return decode(device, topic, payload, DeviceMessage.MessageType.HEARTBEAT);
+    }
+
+    public DeviceMessage decodeUplink(RegisteredDevice device, String topic, byte[] payload) {
+        var type = topic != null && topic.endsWith("/telemetry")
+                ? DeviceMessage.MessageType.TELEMETRY : DeviceMessage.MessageType.HEARTBEAT;
+        return decode(device, topic, payload, type);
+    }
+
+    private DeviceMessage decode(RegisteredDevice device, String topic, byte[] payload, DeviceMessage.MessageType type) {
+        if (device == null || !device.accepts(topic, type)) {
+            throw new IllegalArgumentException("Unauthorized device or uplink topic");
         }
         DeviceAdapter adapter = require(device.protocolType());
-        return adapter.normalizeMessage(parseMessage(payload), device.deviceId());
+        return adapter.normalizeMessage(parseMessage(payload), device.deviceId(), type);
     }
 
     private static JsonNode parseMessage(byte[] payload) {
         if (payload == null || payload.length == 0) {
-            throw new IllegalArgumentException("Missing heartbeat");
+            throw new IllegalArgumentException("Missing uplink");
         }
         try {
             String json = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payload)).toString();
             return READER.readValue(json);
         } catch (IOException invalid) {
-            throw new IllegalArgumentException("Malformed heartbeat JSON");
+            throw new IllegalArgumentException("Malformed uplink JSON");
         }
     }
 }

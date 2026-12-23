@@ -45,6 +45,14 @@ public final class SimulatorRunner implements AutoCloseable {
         session(deviceId).close();
     }
 
+    public void telemetryOnly(String deviceId, boolean enabled) {
+        session(deviceId).telemetryOnly(enabled);
+    }
+
+    public void replayHeartbeat(String deviceId, boolean older) throws MqttException {
+        session(deviceId).replayHeartbeat(older);
+    }
+
     public boolean isRunning(String deviceId) {
         return session(deviceId).isRunning();
     }

@@ -1,6 +1,6 @@
 # CHG-F001 设备管理与设备凭证生命周期
 
-主规格 `specs/F001-device-management.md`。基线 新建。当前阶段 开发中（G1-05 补丁待集成）。优先级 P0。负责 Agent B。
+主规格 `specs/F001-device-management.md`。基线 新建。当前阶段 开发中（G1-05 已集成，状态回源与完整联验待做）。优先级 P0。负责 Agent B。
 
 ## 变更范围
 
@@ -20,13 +20,13 @@
 
 | 编号 | 场景 | 预期 | 实际结果 |
 | --- | --- | --- | --- |
-| AC-01 | 逐一调用设备管理接口：无令牌、OPERATOR、VIEWER、ADMIN | 无令牌 401；两种非管理角色可读、写均 403，拒绝无 Broker 调用；ADMIN 可进入业务校验 | 通过。匿名注册 401，OPERATOR/VIEWER 注册、编辑和凭证写 403，管理端调用计数为零；三角色可读档案。状态接口另验。 |
+| AC-01 | 逐一调用设备管理接口：无令牌、OPERATOR、VIEWER、ADMIN | 无令牌 401；两种非管理角色可读、写均 403，拒绝无 Broker 调用；ADMIN 可进入业务校验 | 通过。三角色可读状态，匿名状态查询 401；注册、编辑和凭证写越权 403，未调用管理端。 |
 | AC-02 | ADMIN 注册带能力的设备，用响应凭证真实连接 | 档案、能力和首版元数据可查；仅本次返回密钥；TLS 下本机合法上下行通过，错误密码、冒用 clientId、跨设备和通配越权被拒 | 通过。ADMIN 注册双协议两台，真实凭证 TLS 连接、上行发布、订阅指令及跨设备拒绝。 |
 | AC-03 | 编辑档案后按条件分页、查详情；传未知协议、重复能力、越权字段或未知 ID | 合法修改不改身份和凭证；分页总数正确；非法输入 400、资源不存在 404，无部分更新 | 通过。编辑后列表与详情核对、非法协议、重复能力、越权字段 400 及未知 ID 404。 |
 | AC-04 | 已连接设备轮换；新旧密钥分别重连；模拟成功响应丢失 | 新密钥可用，旧密钥失败，版本仅递增一次；建议清退旧会话；丢失后查询及同请求重试不再返回密钥（D1、D2） | 通过。并发停用返回 409；轮换清退原会话，旧密钥拒绝，新密钥通过；吊销、停用和恢复签发均实测，对照设备正常。 |
 | AC-05 | 连接中吊销并重复吊销，再尝试发布和重连 | 成功后网关收不到旧会话新发布，重连被拒；建议重复操作保持已吊销且不增版本，档案仍启用（D1） | 通过。重复吊销成功，旧连接不能续发，重连失败。 |
 | AC-06 | 连接中停用，尝试轮换，再启用并换发 | 停用成功即阻断现有发布和重连；建议停用中轮换 409，启用不发密钥，显式换发后仅新密钥可接入（D1） | 通过。停用中轮换 409，启用后旧密钥仍失效，显式轮换恢复。 |
-| AC-07 | 状态缓存命中、过期回源；插入旧序号、迟到心跳及仅遥测；推进至超时边界 | 返回最新有效状态，旧值不倒灌；按 Q1 建议 30s 前在线、到点离线，遥测不续心跳；不改变任务 | 未验证；非 G1-05 范围 |
+| AC-07 | 状态缓存命中、过期回源；插入旧序号、迟到心跳及仅遥测；推进至超时边界 | 返回最新有效状态，旧值不倒灌；按 Q1 建议 30s 前在线、到点离线，遥测不续心跳；不改变任务 | 通过。30s 等号单测；真实 1s/5s 配置验证缓存、超时回源、详情和列表、乱序、仅遥测、停用及换代。未改任务。 |
 | AC-08 | 代理写前明确中断；注册认证写成功但 ACL 失败；轮换远端成功后本地提交失败或进程崩溃 | 均不报成功或交付密钥；明确未写时无新增授权、有效版本不变；部分成功或不确定时重启可查未决操作，核实并阻断残留，不靠还原旧密码恢复（D2） | 通过。写前中断、认证成功但 ACL 失败、代理改密后 MySQL 终态提交失败、阻断时管理端断开均未交付密钥。未知签发隔离；平台重启后阻断重试成功。 |
 | AC-09 | 停用或吊销时管理端超时、踢会话失败；恢复网络再对账 | 不返回成功；标明阻断未确认、告警并保留重试；核实重连和现有会话均被阻断后才收敛，耗尽转人工（D2） | 管理端断开时不报成功；重启后自动补偿，数据库停用且凭证吊销。耗尽转人工仅单测。 |
 | AC-10 | 并发轮换与停用、重复注册请求、旧补偿迟到 | 同设备冲突不并行下发；同键注册不重复建档或重发密钥；旧操作不覆盖新版本，停用成功后无旧操作恢复接入（D2） | 并发轮换与停用互斥、重复注册及轮换不二次交付。迟到操作隔离另有单测，未模拟真实跨节点迟到写。 |
@@ -58,8 +58,8 @@
 - [x] T02 接入鉴权、档案 API 与安全投影（仅 G1-05 编码，真实验收另计） → 文件：`robot-interfaces/rest-api/`（设备接口） ｜ 依赖：T01、F012 安全骨架 ｜ 覆盖：AC-01、AC-03、AC-11 ｜ 先写失败测试：`viewerCannotMutateDevice`
 - [x] T03 实现签发、轮换、吊销与启停编排（仅 G1-05 编码，真实验收另计） → 文件：`robot-application/device-application/`、`robot-interfaces/rest-api/`（设备接口） ｜ 依赖：T02、D1/D2、A 管理端口、F012 审计契约 ｜ 覆盖：AC-02、AC-04、AC-05、AC-06、AC-11 ｜ 先写失败测试：`disableMustTerminateActivePublisher`
 - [x] T04 实现操作预占、补偿和重启对账（仅 G1-05 编码，真实验收另计） → 文件：`robot-application/device-application/` ｜ 依赖：T03、主 Agent 协调恢复迁移、A 核验能力 ｜ 覆盖：AC-08、AC-09、AC-10、AC-11 ｜ 先写失败测试：`restartAfterRemoteSuccessFencesLateRotation`
-- [ ] T05 实现状态查询与回源 → 文件：`robot-application/device-application/` ｜ 依赖：T01、Q1、F002/F007 状态契约 ｜ 覆盖：AC-07 ｜ 先写失败测试：`telemetryCannotExtendHeartbeatDeadline`
-- [ ] T06 执行真实接入与故障联验 → 文件：`robot-interfaces/rest-api/src/test/`（设备用例） ｜ 依赖：T04、T05、F002、F011、F012 ｜ 覆盖：AC-01 至 AC-11 ｜ 先写失败测试：`partialProvisionNeverReturnsSecret`
+- [x] T05 实现状态查询与回源 → 文件：`robot-application/device-application/` ｜ 依赖：T01、Q1、F002/F007 状态契约 ｜ 覆盖：AC-07 ｜ 先写失败测试：`telemetryCannotExtendHeartbeatDeadline`
+- [x] T06 执行真实接入与故障联验 → 文件：`robot-interfaces/rest-api/src/test/`（设备用例） ｜ 依赖：T04、T05、F002、F011、F012 ｜ 覆盖：AC-01 至 AC-11 ｜ 先写失败测试：`partialProvisionNeverReturnsSecret`（M1 范围；真实脚本见 deploy/tests/）
 
 ## G1-05 开发交接（未合并）
 
@@ -67,8 +67,28 @@
 - 实际文件：`deploy/mysql/migration/V4__device_access_recovery.sql`；device-application 的 DeviceModels、DeviceStore、DeviceService、DeviceServiceTest；rest-api 的 DeviceController、UserWebConfiguration、DeviceControllerTest；本变更。按分工仅在应用层使用 JdbcTemplate 和短事务，未另设领域模块。控制器与服务位于 com.robot.inspect.device 下，平台提供 DeviceBroker、Clock、SecurityAudit、事务管理及扫描装配。未交付临时 POM 或端口副本。
 - 事务外调用 Broker。持久化 IN_FLIGHT 和 INTENT 后才下发，成功终态与 RESULT 同事务；明确未写的签发撤草稿或恢复旧状态。失败阻断先提交 BLOCK_PENDING，再独立尝试失败审计，避免审计故障延误阻断；补偿状态与 COMPENSATION 同事务。每 10 秒扫描，单轮最多 10 条，租约 120 秒，最多三次 BLOCK，失败退避 10/20 秒。无法排除迟到写或耗尽时 MANUAL + QUARANTINED 保留占用并告警；人工须在管理端确认无在途写、清退和复核残留，不以本地隔离宣称远端已安全。网络或数据库不可用期间仍可能存在旧会话。
 - 测试证据在工作区 `work/g105b/`。Java 21，`mvn -B -o -ntp -f work/g105b/check/pom.xml -pl :rest-api -am clean test -DargLine="-javaagent:$HOME/.m2/repository/org/mockito/mockito-core/5.17.0/mockito-core-5.17.0.jar"`；服务单跑替换为 `:device-application`。红灯 red.log、red-web.log（实现类缺失），red-recovery.log（厂商型号缺失未拒、持续审计异常延误阻断）；修复后 green-recovery.log 共 55 项通过，含设备 13 项服务和 4 项 Web。仓储、代理接口使用测试替身，非真实联验。
-- 待主 Agent 集成 V4 和平台依赖，执行 M1-01/04/05 及全量构建并回填。T05、AC-07 不在本批；T06 未完成。未修改原项目，未启动容器。
+- 开发窗口交付时尚未集成，后续已完成 V4 与平台装配及分项验收，见文末。T05、AC-07 不在本批；T06 未完成。未修改原项目，未启动容器。
 
 ### G1-05 主 Agent 交接 · 2026-12-22
 
 开发补丁已复审集成。执行 deploy/README.md 的 device_acceptance.py，真实 MySQL 8、EMQX 5.8.8、MQTT TLS 与平台 HTTP 通过，故障由仅限测试的本地管理面转发器和临时库约束注入。旧实现清退后 150ms 即放弃，真实空闲连接约 5.1s 才消失，补失败反例后采用最长 8 秒、最多 20 次复核，超时仍不确认。原项目 mvn -B -ntp -o clean verify 共 101 项通过，认证回归通过。详见 docs/progress.md。只验本批，未合并主规格。
+
+### G1-06 单 Agent 设计与实施（2026-12-22）
+
+沿用 Q1。F011 在原 MQTT 会话切换遥测、重放原帧，F002 校验主题和类型，接入时间随消息传递。状态消费者按设备串行，按消息 ID 去重并比较序号和事件时间。F001 查询使用心跳接收时间计算绝对截止点，无心跳离线。模式选型沿用双协议适配器，时间比较使用纯值对象。跨模块仅扩展上行与状态读接口，保留旧心跳入口、注册和权限规则。先测边界、乱序和协议，再联验存储与消息。
+
+V5 设计：device_heartbeat 每台一行，保存凭证版本、最后消息 ID、序号、事件及首次接收 UTC 毫秒。设备行锁串行化凭证核验和水位替换，不改档案 version。状态 GET 沿用全角色与详情校验，返回 deviceId、onlineStatus、runningStatus；过期、无心跳、失效凭证均离线。历史 messageId 去重仍须在消费端实现。停写可回退应用，保留 V5。
+
+- G1-06 T05 部分实现。DeviceStatus、HeartbeatWatermark、V5、DeviceStatusController 和 UserWebConfiguration 已修改或新增。AC-07 仅时间边界、凭证代次及防倒退单测通过；未验证 SQL、并发、接口权限及真实回源。Redis 未接，档案 online_status 尚不随心跳更新。T06 未通过，其他 AC 沿用历史记录。命令见 docs/progress.md 末尾。
+
+### G1-06 续接设计（2026-12-22）
+
+仅心跳和电量遥测。正式档案通过受控 RabbitMQ 内部请求返回协议和有效凭证代次，网关不读他域表；复用策略注册表，TLS 独立身份，收到即取 UTC 毫秒。统一消息附带接收时间和代次，持久队列确认路由和发布后才完成 QoS1 接收。平台单写，失败有限退避重试后死信。V6 增加设备消息去重与电量水位，保留 V1–V5；回退先停接入并保留表。事务提交后按水位版本更新 Redis，超时不续命，档案按同一截止点过滤。默认关闭接入，显式启用，不更改外部认证、角色或 REST 路径。先运行正式注册双协议失败用例，再接线并独立复跑 M1。已加载 java-spring-patterns、distributed-microservice-architect。
+
+2026-12-23 补充：轮换后状态 API 已离线但旧代 Redis 在线键仍有 4697ms。凭证预占事务发布设备标识事件，由平台适配层在提交后清除旧状态，不在本地事务内访问 Redis。Redis 不可用时以数据库凭证状态、代次与状态修订号校验，过期绝对截止点不变。
+
+### 2026-12-23 G1-06 交接（本目标通过）
+
+DeviceStatus、HeartbeatWatermark、DeviceStore、DeviceStatusController、UserWebConfiguration、RedisDeviceStatus 与 V5/V6；DeviceStatusTest、HeartbeatWatermarkTest、device_acceptance.py、heartbeat_acceptance.py。档案和分页按绝对时间投影，不将旧 online_status 列当实时事实。AC-01 至 11 的 M1 子集复验通过，AC-09/10 原有未穷举范围保留。
+
+单 Agent 开发后停写，同一执行者在新环境独立运行 `mvn -B -ntp -o clean verify`（107 项全过）、`python3 -B deploy/tests/device_acceptance.py -v` 和 `python3 -B deploy/tests/heartbeat_acceptance.py -v`（各 1 项通过）。命令、失败反例和证据见 deploy/README.md G1-06、docs/progress.md 同日交接。仅 M1 结论，不归档、不合并、不继续开发。
