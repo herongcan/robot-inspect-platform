@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @AutoConfigureMockMvc
 class PlatformBoundaryTest {
     @MockitoBean UserMapper mapper;
+    @MockitoBean org.springframework.jdbc.core.JdbcTemplate jdbc;
     @MockitoBean PlatformTransactionManager transactions;
     @DynamicPropertySource
     static void configuration(DynamicPropertyRegistry registry) {

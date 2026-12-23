@@ -72,18 +72,24 @@
 ### 4.3 地图、区域、点位、路线（F003，P0）
 | 方法 | 路径 | 角色 |
 |---|---|---|
-| POST / GET | `/maps`，GET `/maps/{mapId}` | 写 ADMIN / 读 全角色 |
-| POST | `/points`，PUT `/points/{pointId}`，GET `/points` | 写 ADMIN / 读 全角色 |
-| POST / GET | `/routes`，GET `/routes/{routeId}` | 写 ADMIN / 读 全角色 |
-| — | 区域接口（PRD 未给路径，F003 冻结，建议 `/maps/{mapId}/areas`） | 写 ADMIN / 读 全角色 |
+| POST / GET | `/maps`、`/points`、`/maps/{mapId}/areas` | 写 ADMIN / 读全角色 |
+| GET / PUT / DELETE | 上述集合路径后附资源 ID | 写 ADMIN / 读全角色 |
+| POST | 上述资源详情路径后附 `/enable` 或 `/disable` | ADMIN |
+| POST / GET | `/routes` | 写 ADMIN / 读全角色 |
+| GET / DELETE | `/routes/{routeId}` | 写 ADMIN / 读全角色 |
+
+地图写入使用 `mapName`、`mapCode`，可选 `mapUrl`、`resolution`、`originX`、`originY`、`width`、`height`。区域写入使用 `areaName`、可选 `areaDesc`。点位写入使用 `mapId`、`pointName`、`x`、`y`、`pointType`，可选 `areaId`、`theta`、`detectionConfig`；归属地图不可修改。路线创建使用 `routeName`、`mapId` 和按顺序排列的 `pointIds`。Q4 删除被业务引用的资源返回 409，无级联。
 
 ### 4.4 巡检计划与任务（F004，P0）
 | 方法 | 路径 | 角色 |
 |---|---|---|
-| POST / GET | `/plans`，PUT `/plans/{planId}` | 写 ADMIN / 读 全角色 |
+| POST / GET | `/plans` | 写 ADMIN / 读全角色 |
+| GET / PUT / DELETE | `/plans/{planId}` | 写 ADMIN / 读全角色 |
 | POST | `/plans/{planId}/enable` / `disable` / `trigger` | ADMIN（trigger 允许 OPERATOR，F004 冻结） |
 | POST / GET | `/tasks`，GET `/tasks/{taskId}` | 创建 OPERATOR/ADMIN，读 全角色 |
 | POST | `/tasks/{taskId}/dispatch` / `pause` / `resume` / `cancel` | OPERATOR / ADMIN |
+
+计划输入 `planName`、`routeId`，可选 `priority`、`cronExpression`（UTC 的六字段 Spring cron）。编辑须提交 `version`。手动触发可提交 UTC `scheduledTime`；同计划同毫秒返回同一任务。手动创建任务使用 `taskName`、`routeId`，可选 `priority` 和 `allowFailedPointSkip`（默认 false）。操作输入 `version`，旧版本返回 409。Phase 2 可直接取消待调度任务。需可靠指令链路的控制当前返回 409，不推进设备确认状态。
 
 ### 4.5 指令（F006，P0）
 | 方法 | 路径 | 角色 |
