@@ -50,9 +50,12 @@ public class UserWebConfiguration {
                                 paths.matcher(HttpMethod.GET, "/api/v1/plans"),
                                 paths.matcher(HttpMethod.GET, "/api/v1/plans/**"),
                                 paths.matcher(HttpMethod.GET, "/api/v1/tasks"),
-                                paths.matcher(HttpMethod.GET, "/api/v1/tasks/**"))
+                                paths.matcher(HttpMethod.GET, "/api/v1/tasks/**"),
+                                paths.matcher(HttpMethod.GET, "/api/v1/commands"),
+                                paths.matcher(HttpMethod.GET, "/api/v1/commands/{id}"))
                         .hasAnyAuthority(Role.ADMIN.name(), Role.OPERATOR.name(), Role.VIEWER.name())
                         .requestMatchers(paths.matcher(HttpMethod.POST, "/api/v1/plans/{id}/trigger"),
+                                paths.matcher(HttpMethod.POST, "/api/v1/devices/{deviceId}/commands"),
                                 paths.matcher(HttpMethod.POST, "/api/v1/tasks"),
                                 paths.matcher(HttpMethod.POST, "/api/v1/tasks/{id}/dispatch"),
                                 paths.matcher(HttpMethod.POST, "/api/v1/tasks/{id}/pause"),

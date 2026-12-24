@@ -1,6 +1,6 @@
 # CHG-F004 巡检计划、任务与状态机
 
-主规格 `specs/F004-plan-task.md`。基线 新建。当前阶段 开发中。优先级 P0。负责 Agent C。
+主规格 `specs/F004-plan-task.md`。基线 新建。当前阶段 待验收。优先级 P0。负责 Agent C。
 
 ## 变更范围
 

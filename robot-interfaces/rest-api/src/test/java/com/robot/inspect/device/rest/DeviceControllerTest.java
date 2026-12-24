@@ -92,7 +92,8 @@ class DeviceControllerTest {
         mvc.perform(get(ROOT).header("Authorization", token)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").value(0));
         mvc.perform(get(ROOT + "/" + ID).header("Authorization", token)).andExpect(status().isOk());
-        mvc.perform(post(ROOT + "/" + ID + "/commands").header("Authorization", token)).andExpect(status().isForbidden());
+        mvc.perform(post(ROOT + "/" + ID + "/commands").header("Authorization", token))
+                .andExpect(status().is(role == Role.VIEWER ? 403 : 404));
         if (role != Role.ADMIN) {
             for (String suffix : List.of("", "/" + ID + "/disable", "/" + ID + "/enable",
                     "/" + ID + "/credential/revoke", "/" + ID + "/credential/rotate")) {

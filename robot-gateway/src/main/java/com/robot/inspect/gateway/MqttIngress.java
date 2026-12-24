@@ -1,6 +1,8 @@
 package com.robot.inspect.gateway;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.robot.inspect.common.mq.CommandDispatch;
+import com.robot.inspect.common.mq.CommandFeedback;
 import com.robot.inspect.common.mq.Uplink;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PreDestroy;
@@ -40,6 +42,38 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
     private MqttClient client;
     private Path directory;
     private volatile boolean subscribed;
+
+    String publishCommand(CommandDispatch command) throws Exception {
+        if (command.deviceId() == null || !command.deviceId().matches("rb-[0-9a-f]{32}")
+                || command.commandId() == null || !command.commandId().matches("[0-9a-f-]{36}")) {
+            return CommandDispatch.REJECTED;
+        }
+        var frame = json.createObjectNode();
+        switch (command.protocolType()) {
+            case MqttDeviceAdapter.PROTOCOL -> {
+                frame.put("commandId", command.commandId());
+                frame.put("deviceId", command.deviceId());
+                frame.put("commandType", command.commandType());
+                frame.put("expiresAt", command.expiresMillis());
+                frame.set("payload", json.valueToTree(command.payload()));
+            }
+            case SimulatorDeviceAdapter.PROTOCOL -> {
+                frame.put("cid", command.commandId());
+                frame.put("id", command.deviceId());
+                frame.put("kind", command.commandType());
+                frame.put("exp", command.expiresMillis());
+                frame.set("body", json.valueToTree(command.payload()));
+            }
+            default -> { return CommandDispatch.REJECTED; }
+        }
+        byte[] bytes = json.writeValueAsBytes(frame);
+        boolean sent = CommandPublication.publish(java.time.Clock.systemUTC(),
+                java.time.Instant.ofEpochMilli(command.expiresMillis()),
+                () -> "ALLOW".equals(rabbit.convertSendAndReceive(CommandDispatch.AUTHORIZE,
+                        command.commandId() + ":" + command.version() + ":" + command.deviceId())),
+                () -> client.publish("robot/" + command.deviceId() + "/command", bytes, 1, false));
+        return sent ? CommandDispatch.PUBACK : CommandDispatch.REJECTED;
+    }
 
     @Override
     public Health health() {
@@ -86,9 +120,13 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
     }
 
     private void subscribe() throws MqttException {
-        int[] granted = client.subscribeWithResponse(new String[]{"robot/+/heartbeat", "robot/+/telemetry"},
-                new int[]{1, 1}).getGrantedQos();
-        if (granted.length != 2 || granted[0] != 1 || granted[1] != 1) {
+        String[] topics = env.getProperty("robot.command.enabled", Boolean.class, false)
+                ? new String[]{"robot/+/heartbeat", "robot/+/telemetry", "robot/+/command/ack", "robot/+/command/result"}
+                : new String[]{"robot/+/heartbeat", "robot/+/telemetry"};
+        int[] qos = new int[topics.length];
+        java.util.Arrays.fill(qos, 1);
+        int[] granted = client.subscribeWithResponse(topics, qos).getGrantedQos();
+        if (!java.util.Arrays.equals(granted, qos)) {
             throw new IllegalStateException("Missing MQTT grants");
         }
         subscribed = true;
@@ -110,7 +148,9 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
     public void messageArrived(String topic, MqttMessage packet) throws Exception {
         long received = System.currentTimeMillis();
         String[] parts = topic.split("/", -1);
-        if (packet.isRetained() || parts.length != 3 || !parts[1].matches("rb-[0-9a-f]{32}")) {
+        boolean feedback = parts.length == 4 && "command".equals(parts[2])
+                && ("ack".equals(parts[3]) || "result".equals(parts[3]));
+        if (packet.isRetained() || (parts.length != 3 && !feedback) || !parts[1].matches("rb-[0-9a-f]{32}")) {
             metrics.counter("robot.ingress.rejected").increment();
             return;
         }
@@ -123,6 +163,11 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
                 throw new IllegalStateException("Device lookup timed out");
             }
             var profile = json.readValue(reply, Uplink.Profile.class);
+            if (feedback) {
+                forwardFeedback(packet.getPayload(), id, profile, parts[3]);
+                pending.complete();
+                return;
+            }
             DeviceMessage frame;
             try {
                 var registered = new RegisteredDevice(id, profile.protocolType(), true, profile.credentialVersion() > 0);
@@ -153,6 +198,40 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
             metrics.counter("robot.ingress.failures").increment();
             LOG.error("MQTT delivery incomplete deviceId={} error={}", id, failure.getClass().getSimpleName());
             throw failure;
+        }
+    }
+
+    private void forwardFeedback(byte[] body, String id, Uplink.Profile profile, String suffix) throws Exception {
+        if (profile.credentialVersion() <= 0 || body.length > 262144) {
+            return;
+        }
+        com.fasterxml.jackson.databind.JsonNode frame;
+        try {
+            frame = json.readTree(body);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
+            return;
+        }
+        if (frame == null || !frame.isObject()) {
+            return;
+        }
+        boolean vendorA = MqttDeviceAdapter.PROTOCOL.equals(profile.protocolType());
+        String command = frame.path(vendorA ? "commandId" : "cid").asText();
+        if (!command.matches("[0-9a-f-]{36}") || !id.equals(frame.path(vendorA ? "deviceId" : "id").asText())) {
+            return;
+        }
+        var result = frame.path(vendorA ? "result" : "body");
+        boolean ack = "ack".equals(suffix);
+        if (!ack && !result.isObject()) {
+            return;
+        }
+        var event = new CommandFeedback(command, id, profile.credentialVersion(), ack ? "ACK" : "RESULT",
+                ack ? java.util.Map.of() : json.convertValue(result,
+                        new com.fasterxml.jackson.core.type.TypeReference<java.util.Map<String, Object>>() {}));
+        var receipt = new CorrelationData();
+        rabbit.send(CommandFeedback.QUEUE, MessageBuilder.withBody(json.writeValueAsBytes(event))
+                .setDeliveryMode(MessageDeliveryMode.PERSISTENT).build(), receipt);
+        if (!receipt.getFuture().get(5, TimeUnit.SECONDS).isAck() || receipt.getReturned() != null) {
+            throw new IllegalStateException("Unconfirmed command feedback");
         }
     }
 

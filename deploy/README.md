@@ -118,3 +118,17 @@ dc down -v
 接入默认关闭。正式装配时，平台和网关均配置 `ROBOT_INGRESS_ENABLED=true`、`SPRING_RABBITMQ_HOST/PORT/USERNAME/PASSWORD`（各自完整变量名前缀为 `SPRING_RABBITMQ_`），使用隔离、受信的虚拟主机和最小队列权限。先启动平台，沿用设备管理的 MySQL、JWT、EMQX 管理配置，另设 `SPRING_DATA_REDIS_HOST`、`SPRING_DATA_REDIS_PORT`、`SPRING_DATA_REDIS_PASSWORD`、`ROBOT_HEARTBEAT_TIMEOUT_SECONDS`。平台声明档案查询、状态消费和死信队列。死信队列 `robot.ingress.status.dead` 需监控和人工核实，故障消除前不盲目回投。
 
 网关另设 `ROBOT_MQTT_HOST`、`MQTTS_PORT`、`ROBOT_MQTT_CA`（可信 CA 文件）、`ROBOT_MQTT_USER`、`ROBOT_MQTT_PASSWORD` 和 `ROBOT_MQTT_STATE`（该网关身份独占、可写、跨重启保留的私有目录）。网关使用独立固定身份，不使用管理员或设备密钥；本阶段只授予 `robot/+/heartbeat`、`robot/+/telemetry` 订阅。QoS1 配合持久会话、发布确认与路由检查；QoS0 无重投保证。两端和 Redis 均须校时。接入只覆盖两种格式的心跳和电量，不替代完整遥测链路。
+
+## G3-02 至 G3-04 · 指令与调度联验
+
+平台及网关都设置 `ROBOT_COMMAND_ENABLED=true`，并启用既有接入配置。网关 MQTT ACL 另允许发布 `robot/+/command`，订阅 `robot/+/command/ack` 和 `robot/+/command/result`。自动分配还需在平台设置 `ROBOT_DISPATCH_ENABLED=true`。测试脚本自动建立临时身份并配置权限。
+
+使用已初始化的本地材料，在本阶段独占的 Compose 项目启动 EMQX、RabbitMQ 和 Redis。测试脚本另创建一次性 MySQL 8，使用打包的三套应用和 Java 21。
+
+```sh
+mvn -o -B -ntp clean verify
+python3 -B deploy/tests/command_acceptance.py -v
+python3 -B deploy/tests/dispatch_acceptance.py -v
+```
+
+设备 ACK 默认等待 15 秒，最多重试 3 次，退避从 1 秒开始翻倍；配置为 `ROBOT_COMMAND_ACK_SECONDS`、`ROBOT_COMMAND_MAX_RETRIES`。初始发送租约由 `ROBOT_COMMAND_LEASE_SECONDS` 配置。已确认接收但执行结果未知的设备占用仍保留，避免二次分配。首次设备位置未知时距离项计零。评分使用最近一次成功巡检的终点、当前电量、所需能力覆盖率及最近一小时任务量。测试故障超时采用缩短的 ACK 等待时间。

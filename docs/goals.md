@@ -4,7 +4,7 @@
 
 下一轮可直接发送：
 
-> 在 /Users/herc/agentwork/robot-inspect-platform 读 AGENTS.md、docs/progress.md 最新交接及 docs/goals.md，以单 Agent 执行 G1-06。只做这一项，回填证据后停止，不合并主规格。
+> 在 /Users/herc/agentwork/robot-inspect-platform 读 AGENTS.md、docs/progress.md 最新交接及 docs/goals.md，以单 Agent 续接 G4-01 上行链路。只做这一项，回填证据后停止，不合并主规格。
 
 ## 使用方法
 

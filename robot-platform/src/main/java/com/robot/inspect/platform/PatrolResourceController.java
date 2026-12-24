@@ -22,11 +22,18 @@ class PatrolResourceController {
     private final PatrolRoutes routes;
 
     private final PatrolTasks tasks;
+    private final PatrolDispatch dispatch;
+    private final boolean dispatchEnabled;
 
-    PatrolResourceController(PatrolResources resources, PatrolRoutes routes, PatrolTasks tasks) {
+    PatrolResourceController(PatrolResources resources, PatrolRoutes routes, PatrolTasks tasks, PatrolDispatch dispatch,
+                             org.springframework.core.env.Environment env) {
         this.resources = resources;
         this.routes = routes;
         this.tasks = tasks;
+        this.dispatch = dispatch;
+        dispatchEnabled = env.getProperty("robot.ingress.enabled", Boolean.class, false)
+                && env.getProperty("robot.command.enabled", Boolean.class, false)
+                && env.getProperty("robot.dispatch.enabled", Boolean.class, false);
     }
 
     @PostMapping("/plans")
@@ -87,6 +94,10 @@ class PatrolResourceController {
         int version = PatrolTasks.number(body, "version", -1);
         if (version < 0) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST);
+        }
+        if ("dispatch".equals(action) && dispatchEnabled) {
+            return ApiResponse.success(dispatch.assign(id, version).orElseThrow(() ->
+                    new ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT)));
         }
         return ApiResponse.success(tasks.control(id, version, action));
     }

@@ -10,12 +10,11 @@
 
 | 范围 | 进度 | 下一项检查 |
 |---|---|---|
-| Phase 0 | 基础工程已集成 | 真实五容器、V1/V2 与启动检查通过；授权访问和业务链路待验收 |
-| F001 × F002 | G1-05 已通过 | 注册、轮换、吊销、停用、旧连接和部分失败补偿一致 |
-| F002 × F011 | G1-06 通过，M1 五项通过 | 正式注册双协议心跳与状态恢复已验，停在本目标 |
-| F012 × F001 | 设备凭证联验通过 | JWT、三角色矩阵、凭证脱敏和操作审计可逐项验证 |
-| 其余 P0 | 未启动 | 按 docs/features.md 的依赖顺序推进 |
-| P1 | 未启动 | 不阻塞 P0 |
+| Phase 0 | 已完成 | 真实五容器、V1/V2、启动与 smoke 验收已有记录 |
+| Phase 1 / M1 | 已通过（G1-01–G1-06） | G1-06 与 M1-01–M1-05 全部通过；Phase 2 沿用相关验收证据 |
+| Phase 2 | 已通过（G2-01–G2-04） | 地图、路线、计划与任务状态机验收通过；`patrol_acceptance.py` 一组通过 |
+| Phase 3 | 已通过并收口 | 112 项构建测试与两组真实依赖联验通过，覆盖边界与恢复证据见 2026-12-24 收口记录；G4-01 尚未启动 |
+| Phase 4–7 | 未启动 | 按 `docs/features.md` 的依赖顺序推进；P1 不阻塞 P0 |
 
 ## 主 Agent 验收记录
 
@@ -155,3 +154,45 @@ F001/F002 注册及导入必须排除保留名 __rejected_identity__，设备与
 - 修改 CHG-F003、CHG-F004、API 契约、平台 Patrol 组件、REST 安全配置、Flyway V7、平台状态测试与 deploy/tests 的隔离验收夹具。现有 Phase 1 变更保留。
 - Java 21 单执行者独立复验。新建 MySQL 8 和应用进程，执行 `mvn -o -B -ntp clean verify`（109 项通过，0 失败、0 错误、0 跳过）、`python3 -B deploy/tests/patrol_acceptance.py -v`（1 组通过，32.283s）及 `git diff --check`。临时 MySQL 随夹具关闭。逐项结果在两份 CHG。
 - Phase 2 停止。未进入 Phase 3，未合并主规格。
+
+## 2026-12-23 Phase 3 接续记录
+
+- Q2、Q5 用户已确认，沿用 Phase 1/2 验收证据。新增 F005/F006 CHG、V8 Outbox、平台指令读写和权限、API 契约、MySQL/HTTP 验收脚本。
+- G3-01 持久化路径通过：先红测返回 403，接通后隔离 MySQL 8 验证归属拒绝、同键并发、异参冲突、过期创建拒绝及约束失败整体回滚。第一次注入使用触发器，夹具无建触发器权限，改用 CHECK 约束重跑。
+- Java 21 执行 `mvn -o -B -ntp clean verify`，109 项通过，零失败/错误/跳过。`python3 -B deploy/tests/command_acceptance.py -v` 一组通过；`git diff --check` 通过。此处为当前持久化增量证据，未完成 Phase 3 阶段验收。
+- 续接 G3-02 前先验证到期 Outbox 不被认领；再实现真实双协议下发、独立确认和超时重试。G3-02 至 G3-04 仍待实现，未进入 Phase 4。
+
+### G3-01 补齐过期认领
+
+- `DeviceCommands.claim()` 增加事务内过期过滤和并发认领。过期的 CREATED 行转 TIMEOUT，不可被选出；有效行以行锁认领后转 SENDING。当前无后台调用，发送前二次有效期验证、租约回收与确认重试留 G3-02。
+- `OutboxClaimScenario.java` 经 `command_acceptance.py` 在隔离 MySQL 8 验证过期行及同一有效行的双线程争抢。红测为缺少 claim 方法，模块打包后绿测通过。另以新进程跑 Java 21 `mvn -o -B -ntp clean verify`（109 项通过，零失败、错误、跳过）及 `python3 -B deploy/tests/command_acceptance.py -v`（1 组通过）。
+- G3-02 至 G3-04 和 Phase 3 阶段联验尚未完成。未进入 Phase 4。
+
+### G3-02 租约与发布资格验证
+
+- V9 增加 `lease_until`；旧租约过期后可按原 commandId 重领，递增版本和重领计数。发布资格检查同时校验版本、SENDING 状态、租约和指令有效期。尚未连接实际 MQTT 发送端，也尚未实现 Q2 的设备 ACK 超时退避。
+- 扩展 `OutboxClaimScenario.java`，红测缺少 canPublish；真实 MySQL 8 绿测验证可重领、旧版本被挡、到期不可再认领。Java 21 `mvn -o -B -ntp clean verify` 109 项通过，零失败、错误、跳过。随后 `python3 -B deploy/tests/command_acceptance.py -v` 一组通过。前序验收沿用。
+
+### G3-02 网关下行入口增量
+
+- 增加 RabbitMQ 下行入口和资格校验入口，默认关闭。网关构造两种协议帧，调用平台复核版本、租约、有效期和设备资格，核准返回后再次检查有效期，再执行 Paho QoS 1 发布。发布抛错不产生 PUBACK 回复。
+- `CommandPublicationTest` 红测缺少发布守卫，绿测覆盖到期、资格拒绝及发送失败。Java 21 全量 `mvn -o -B -ntp clean verify` 110 项通过，零失败、错误、跳过。本轮尚未跑双协议真实下行，后台认领发送接线、应用 ACK、重试、调度闭环仍待完成。
+
+## 2026-12-24 Phase 3 交接
+
+- 交付 G3-02 至 G3-04 的后台指令发布、双协议模拟器接令、两级确认、有限重试、机器人筛选评分与分配、多机巡检终态及重启恢复主路径。沿用 G3-01、Phase 1 和 Phase 2 已验收证据。
+- 变更：F005/F006、API 和运行手册；V10、common-mq 指令消息、网关 MQTT、平台指令及调度组件、模拟器本地执行记录和 deploy/tests 下的 Phase 3 联验。
+- 全新 Compose 项目 robot-g3final 使用 EMQX 5.8.8、RabbitMQ 3.13 和 Redis 7。各脚本启动新 MySQL 8 和进程。Java 21 执行 `mvn -o -B -ntp clean verify`，111 项通过，零失败、错误或跳过。执行 `python3 -B deploy/tests/command_acceptance.py -v`（1 组通过，15.509s）、`python3 -B deploy/tests/dispatch_acceptance.py -v`（1 组通过，79.441s）、`git diff --check`。同一执行者分阶段独立复跑。
+- 实测双协议 PING，设备无 ACK 时原 commandId 重投三次后超时，迟到、乱序应用信号不能替代 PUBACK。匹配两类能力分别执行巡检，并发请求绕过 Redis 协调与自动扫描争抢同一设备，数据库只保留一份占用。平台和网关重启后，已派发和待调度任务恢复，并在终态释放占用。
+- 边界：未模拟 Redis 锁 TTL 中途失效和模拟器中途掉电的完整组合；点位采样随结果回传，未实现独立实时进度流。执行结果未知时保留占用，防止误分配。未进入 Phase 4、未合并主规格、未提交。
+
+## 2026-12-24 Phase 3 收口记录
+
+- 收口范围：G3-01 至 G3-04，关联 `CHG-F005`、`CHG-F006`。Q2、Q5 已确认；沿用 Phase 1、Phase 2 的既有验收证据。本轮只做 Phase 3 收口，不启动 G4-01。
+- 本地记录提交：`feat(dispatch): 完成 Phase 3 可靠指令与机器人调度`。主规格 `specs/` 未合并，未推送远端；提交排除 `.DS_Store`。
+- 变更文件：F005/F006 变更单、API 契约、部署手册、V8/V9/V10 迁移、common-mq 指令消息、网关下行与资格校验、平台指令 Outbox/两级确认/分配/调度、模拟器本地执行记录、`SimulatedCommandsTest`、`OutboxClaimScenario`、两组真实依赖验收脚本及本进度记录。
+- 全量验证：固定 Java 21 执行 `JAVA_HOME='/Applications/IntelliJ IDEA.app/Contents/jbr/Contents/Home' mvn -o -B -ntp clean verify`，112 项通过，0 失败、0 错误、0 跳过；构建覆盖 13 个 Maven 模块。
+- 真实依赖联验：使用全新 Compose 项目 `robot-g106g3close`（EMQX、RabbitMQ、Redis），脚本各启动一次性 MySQL 8 与应用进程。`G106_PROJECT=robot-g106g3close python3 -B deploy/tests/command_acceptance.py -v`：1 组通过，14.399s；`G106_PROJECT=robot-g106g3close python3 -B deploy/tests/dispatch_acceptance.py -v`：1 组通过，78.581s。验收后已执行 `docker compose -p robot-g106g3close ... down -v` 清理容器、网络和测试卷。
+- 证据结果：真实双协议 PING；PUBACK 与设备 ACK 分字段记录；无 ACK 时按原 commandId 有限重试并进入 TIMEOUT；迟到、乱序应用信号不替代 PUBACK；匹配两类能力的设备分别执行巡检；并发争抢同一设备时数据库只保留一份占用；平台与网关重启后已派发和待调度任务恢复，终态释放占用；模拟器按 commandId 保留接受与结果文件，重复接令和重启后不重复执行。
+- 未验证边界：未直接注入 Redis 锁 TTL 中途失效，数据库 CAS 与唯一占用约束作为独立兜底已验；未做模拟器执行中掉电的完整组合故障；点位采样随最终结果回传，未实现独立实时进度流；执行结果未知时保留占用，防止误分配。
+- 状态结论：Phase 3 已通过并收口，可进入 Phase 4 的 G4-01（尚未启动）。主规格未合并，未推送远端。

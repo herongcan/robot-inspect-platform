@@ -89,13 +89,15 @@
 | POST / GET | `/tasks`，GET `/tasks/{taskId}` | 创建 OPERATOR/ADMIN，读 全角色 |
 | POST | `/tasks/{taskId}/dispatch` / `pause` / `resume` / `cancel` | OPERATOR / ADMIN |
 
-计划输入 `planName`、`routeId`，可选 `priority`、`cronExpression`（UTC 的六字段 Spring cron）。编辑须提交 `version`。手动触发可提交 UTC `scheduledTime`；同计划同毫秒返回同一任务。手动创建任务使用 `taskName`、`routeId`，可选 `priority` 和 `allowFailedPointSkip`（默认 false）。操作输入 `version`，旧版本返回 409。Phase 2 可直接取消待调度任务。需可靠指令链路的控制当前返回 409，不推进设备确认状态。
+计划输入 `planName`、`routeId`，可选 `priority`、`cronExpression`（UTC 的六字段 Spring cron）。编辑须提交 `version`。手动触发可提交 UTC `scheduledTime`；同计划同毫秒返回同一任务。手动创建任务使用 `taskName`、`routeId`，可选 `priority` 和 `allowFailedPointSkip`（默认 false）。操作输入 `version`，旧版本返回 409。可直接取消待调度任务。启用 Phase 3 调度时，`dispatch` 尝试分配，版本冲突、无候选或状态不符返回 409。其他需设备确认的任务控制仍返回 409。
 
 ### 4.5 指令（F006，P0）
 | 方法 | 路径 | 角色 |
 |---|---|---|
 | POST | `/devices/{deviceId}/commands` | OPERATOR / ADMIN |
 | GET | `/commands/{commandId}`，`/commands` | 全角色 |
+
+创建指令需提供 `Idempotency-Key` 请求头，以及 `commandType`、JSON 对象 `payload` 和 UTC `expiresAt`，可选 `taskId`。任务必须已绑定目标设备。同一用户使用同一个键和相同请求返回原指令；异参返回 409。初始状态 `CREATED` 表示已持久化。
 
 ### 4.6 遥测（F007，P0）
 | 方法 | 路径 | 角色 | 说明 |

@@ -58,6 +58,7 @@ final class MqttSession implements AutoCloseable {
             client = new MqttClient(config.brokerUri(), device.deviceId(), new MemoryPersistence());
             client.setTimeToWait(OPERATION_MILLIS);
             connect();
+            subscribeCommands();
             publish();
             var scheduler = Executors.newSingleThreadScheduledExecutor(
                     Thread.ofPlatform().name("heartbeat-" + device.deviceId()).factory());
@@ -89,13 +90,34 @@ final class MqttSession implements AutoCloseable {
         }
     }
 
+    private void subscribeCommands() throws IOException, MqttException {
+        var transport = client;
+        var commands = new SimulatedCommands(config, device);
+        int[] granted = transport.subscribeWithResponse("robot/" + device.deviceId() + "/command", 1,
+                (topic, message) -> {
+                    if (!message.isRetained()) {
+                        commands.receive(transport, message.getPayload());
+                    }
+                }).getGrantedQos();
+        if (granted.length != 1 || granted[0] != 1) {
+            throw new IllegalStateException("Command subscription denied");
+        }
+        commands.resume(transport);
+    }
+
     private synchronized void tick(ScheduledExecutorService source) {
         if (timer != source) {
             return;
         }
         try {
+            if (!client.isConnected()) {
+                connect();
+                subscribeCommands();
+            }
             publish();
-        } catch (IOException | MqttException | RuntimeException failure) {
+        } catch (MqttException transientFailure) {
+            LOG.log(System.Logger.Level.WARNING, "MQTT temporarily unavailable deviceId={0}", device.deviceId());
+        } catch (IOException | RuntimeException failure) {
             LOG.log(System.Logger.Level.ERROR, "Heartbeat stopped deviceId={0} error={1}",
                     device.deviceId(), failure.getClass().getSimpleName());
             close();

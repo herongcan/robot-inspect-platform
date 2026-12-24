@@ -1,6 +1,6 @@
 # CHG-F003 地图、区域、点位与路线
 
-主规格 `specs/F003-map-point-route.md`。基线 新建。当前阶段 草稿。优先级 P0。负责 Agent B。
+主规格 `specs/F003-map-point-route.md`。基线 新建。当前阶段 待验收。优先级 P0。负责 Agent B。
 
 ## 变更范围
 
