@@ -1,6 +1,6 @@
 # CHG-COMMON-WEB 公共 REST 契约
 
-主规格 specs/common-web.md。基线 新建。当前阶段 待验收。优先级 P0。负责 Agent 主。
+主规格 specs/common-web.md。基线 新建。当前阶段 验收通过。优先级 P0。负责 Agent 主。
 
 ## 变更范围
 
@@ -11,10 +11,10 @@
 
 | 编号 | 场景 | 预期 | 实际结果 |
 |---|---|---|---|
-| AC-01 | 成功响应及分页 | JSON 结构与契约一致；页号 0、页长 0 或 101 拒绝；返回列表不可由源集合篡改 | WebContractTest 通过 |
-| AC-02 | 同线程串行请求、异常返回、客户端伪造追踪号 | 服务端生成追踪号；响应头 X-Trace-Id、JSON 与 MDC 一致；恢复原 MDC | 正常及异常 MDC 恢复与独立 ID 通过 |
-| AC-03 | 无凭证读写业务端点，访问健康检查 | 业务返回 401 及统一 JSON，不回显用户输入；健康端点可访问 | MockMvc 与两次真实启动的匿名 GET/POST 均通过 |
-| AC-04 | 权限拒绝及内部失败渲染 | 状态码与 JSON 业务码一致，data 为空，不回显异常 | 8 类拒绝响应对象单测通过，授权链路另验 |
+| AC-01 | 成功响应及分页 | JSON 结构与契约一致；页号 0、页长 0 或 101 拒绝；返回列表不可由源集合篡改 | 通过。`WebContractTest` 3 项通过，核验统一响应、默认及边界分页、非法分页拒绝和不可变 `records`。 |
+| AC-02 | 同线程串行请求、异常返回、客户端伪造追踪号 | 服务端生成追踪号；响应头 X-Trace-Id、JSON 与 MDC 一致；恢复原 MDC | 通过。正常及异常路径均恢复原 MDC；两次真实启动中匿名 GET/POST 的 traceId 互异、与服务端上下文一致且忽略伪造头。 |
+| AC-03 | 无凭证读写业务端点，访问健康检查 | 业务返回 401 及统一 JSON，不回显用户输入；健康端点可访问 | 通过。`PlatformBoundaryTest` 通过；两次真实平台启动中健康端点 200、Prometheus 401、匿名 GET/POST 均为 401 统一 JSON 且无输入回显。 |
+| AC-04 | 权限拒绝及内部失败渲染 | 状态码与 JSON 业务码一致，data 为空，不回显异常 | 通过。8 类拒绝响应单测通过；`auth_acceptance.py` 在真实 MySQL/HTTP 下验证三角色 401/403、审计故障 500、无 Cookie/异常/凭据回显与事务回滚。 |
 
 ## 设计
 
@@ -32,4 +32,4 @@
 
 首次平台用例发现 Content type not set。补齐 common-web 及平台装配后，3 项公共模块和 2 项平台测试通过。应用入口只对无状态 API 的 Bearer 请求域排除基于会话的 CSRF 检查，不启用 Cookie 认证。当前访问策略仍默认拒绝业务请求。若引入 Cookie 身份，须先恢复相应 CSRF 检查。
 
-Java 21 执行 mvn clean verify 及 bash deploy/tests/smoke.sh，探针 deploy/tests/probe_http.py 验证匿名 GET、POST 的状态、JSON、响应头和追踪号。实际 F012 授权、接口级审计待联调，主规格未更新。
+2026-12-24 独立收口：Java 21 下 13 个 Maven 模块执行 `mvn -o -B -ntp clean verify` 通过，无失败、错误或跳过；`test_foundation.py -v` 3 项通过；`auth_acceptance.py -v` 1 组通过，真实 HTTP 覆盖三角色、401/403、过期/撤销、审计失败 500、脱敏与事务回滚；一次性 MySQL 上两次独立启动真实平台，`probe_http.py` 均验证匿名 GET/POST、统一 401 JSON、独立追踪号，且健康端点 200、Prometheus 401。全部 AC 通过，已生成 v1 主规格并归档。

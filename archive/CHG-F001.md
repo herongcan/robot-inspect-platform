@@ -1,6 +1,6 @@
 # CHG-F001 设备管理与设备凭证生命周期
 
-主规格 `specs/F001-device-management.md`。基线 新建。当前阶段 开发中（G1-05 已集成，状态回源与完整联验待做）。优先级 P0。负责 Agent B。
+主规格 `specs/F001-device-management.md`。基线 新建。当前阶段 验收通过。优先级 P0。负责 Agent B。
 
 ## 变更范围
 
@@ -28,9 +28,9 @@
 | AC-06 | 连接中停用，尝试轮换，再启用并换发 | 停用成功即阻断现有发布和重连；建议停用中轮换 409，启用不发密钥，显式换发后仅新密钥可接入（D1） | 通过。停用中轮换 409，启用后旧密钥仍失效，显式轮换恢复。 |
 | AC-07 | 状态缓存命中、过期回源；插入旧序号、迟到心跳及仅遥测；推进至超时边界 | 返回最新有效状态，旧值不倒灌；按 Q1 建议 30s 前在线、到点离线，遥测不续心跳；不改变任务 | 通过。30s 等号单测；真实 1s/5s 配置验证缓存、超时回源、详情和列表、乱序、仅遥测、停用及换代。未改任务。 |
 | AC-08 | 代理写前明确中断；注册认证写成功但 ACL 失败；轮换远端成功后本地提交失败或进程崩溃 | 均不报成功或交付密钥；明确未写时无新增授权、有效版本不变；部分成功或不确定时重启可查未决操作，核实并阻断残留，不靠还原旧密码恢复（D2） | 通过。写前中断、认证成功但 ACL 失败、代理改密后 MySQL 终态提交失败、阻断时管理端断开均未交付密钥。未知签发隔离；平台重启后阻断重试成功。 |
-| AC-09 | 停用或吊销时管理端超时、踢会话失败；恢复网络再对账 | 不返回成功；标明阻断未确认、告警并保留重试；核实重连和现有会话均被阻断后才收敛，耗尽转人工（D2） | 管理端断开时不报成功；重启后自动补偿，数据库停用且凭证吊销。耗尽转人工仅单测。 |
-| AC-10 | 并发轮换与停用、重复注册请求、旧补偿迟到 | 同设备冲突不并行下发；同键注册不重复建档或重发密钥；旧操作不覆盖新版本，停用成功后无旧操作恢复接入（D2） | 并发轮换与停用互斥、重复注册及轮换不二次交付。迟到操作隔离另有单测，未模拟真实跨节点迟到写。 |
-| AC-11 | 取注册、编辑、启停、轮换、吊销和补偿轨迹，检查查询、存储、审计及异常日志 | 按操作者、目标、动作、时间、结果、traceId 可追溯；除规定的一次性交付外不出现密钥、令牌、密码或堆栈响应 | 检查六类审计动作、补偿结果及返回、日志、档案、能力、操作、审计表脱敏。 |
+| AC-09 | 停用或吊销时管理端超时、踢会话失败；恢复网络再对账 | 不返回成功；标明阻断未确认、告警并保留重试；核实重连和现有会话均被阻断后才收敛，耗尽转人工（D2） | 通过。管理端超时返回 500、不交密钥，设备进入 `MANUAL`/`QUARANTINED`；保活迟到写不恢复 ACL 或会话；`MANUAL`/`QUARANTINED` 不宣称远端安全；踢会话失败可在网络恢复后重试并核实清退；三次 `BLOCK` 失败后停止重试转人工，远端未清退时明确保留事实；数据库停用且凭证吊销，平台重启后自动补偿收敛。`device_acceptance.py` 覆盖。 |
+| AC-10 | 并发轮换与停用、重复注册请求、旧补偿迟到 | 同设备冲突不并行下发；同键注册不重复建档或重发密钥；旧操作不覆盖新版本，停用成功后无旧操作恢复接入（D2） | 通过。真实迟到注册只留用户残留、不生成 ACL，平台保持隔离与阻断；同键并发注册仅一次生效且只返回一次密钥；轮换与停用双向及同时竞争恰好一个赢家，失败方无 Broker 调用；旧操作不覆盖新版本，停用成功后无旧操作恢复接入。`device_acceptance.py` 覆盖。 |
+| AC-11 | 取注册、编辑、启停、轮换、吊销和补偿轨迹，检查查询、存储、审计及异常日志 | 按操作者、目标、动作、时间、结果、traceId 可追溯；除规定的一次性交付外不出现密钥、令牌、密码或堆栈响应 | 通过。六类审计动作 `REGISTER_DEVICE`、`EDIT_DEVICE`、`ROTATE_CREDENTIAL`、`REVOKE_CREDENTIAL`、`DISABLE_DEVICE`、`ENABLE_DEVICE` 均可按操作者、目标、动作、时间、结果和 `traceId` 追溯；补偿与拒绝结果分阶段记录。设备、能力、操作、审计表及应用日志中未出现任何一次性交付密钥、用户 JWT、密码或仪表盘密码；除注册/轮换成功响应外无密钥回显，错误响应不含堆栈。 |
 
 对照 `docs/progress.md` 的 M1 集成计划（以下为联验前置和断言，不是实测结果）：
 
@@ -92,3 +92,9 @@ V5 设计：device_heartbeat 每台一行，保存凭证版本、最后消息 ID
 DeviceStatus、HeartbeatWatermark、DeviceStore、DeviceStatusController、UserWebConfiguration、RedisDeviceStatus 与 V5/V6；DeviceStatusTest、HeartbeatWatermarkTest、device_acceptance.py、heartbeat_acceptance.py。档案和分页按绝对时间投影，不将旧 online_status 列当实时事实。AC-01 至 11 的 M1 子集复验通过，AC-09/10 原有未穷举范围保留。
 
 单 Agent 开发后停写，同一执行者在新环境独立运行 `mvn -B -ntp -o clean verify`（107 项全过）、`python3 -B deploy/tests/device_acceptance.py -v` 和 `python3 -B deploy/tests/heartbeat_acceptance.py -v`（各 1 项通过）。命令、失败反例和证据见 deploy/README.md G1-06、docs/progress.md 同日交接。仅 M1 结论，不归档、不合并、不继续开发。
+
+### 2026-12-24 验收收口（AC-01 至 AC-11 通过）
+
+- 单 Agent 独立核对全部 AC 并补齐 AC-09、AC-10：真实 MySQL 8、EMQX 5.8.8、MQTT TLS、RabbitMQ、Redis 7 与平台 HTTP 下，管理端超时/保活迟到写、清退失败重试与三次 BLOCK 耗尽转人工、同键并发注册、轮换/停用双向及同时竞争均由 `device_acceptance.py` 实测；六类审计与密钥脱敏同时核验。
+- 证据：`python3 -B deploy/tests/device_acceptance.py -v` 1 项通过（170.692s）；`python3 -B deploy/tests/heartbeat_acceptance.py -v` 1 项通过（66.404s，`Gateway exception types: []`）；Java 21 全量构建 13 个 Maven 模块、22 个 Surefire XML、112 项测试，0 失败、0 错误、0 跳过（`mvn -o -B -ntp clean verify` 挂载 Mockito javaagent）。
+- 全量验收通过，已生成 v1 主规格 `specs/F001-device-management.md` 并归档本变更。`device_acceptance.py` 扩展了故障注入、迟到写与并发场景；`heartbeat_acceptance.py` 修复继承夹具 `raw_api` 绑定。未修改 AC 预期与冻结决策。

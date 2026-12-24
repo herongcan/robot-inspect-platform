@@ -196,3 +196,34 @@ F001/F002 注册及导入必须排除保留名 __rejected_identity__，设备与
 - 证据结果：真实双协议 PING；PUBACK 与设备 ACK 分字段记录；无 ACK 时按原 commandId 有限重试并进入 TIMEOUT；迟到、乱序应用信号不替代 PUBACK；匹配两类能力的设备分别执行巡检；并发争抢同一设备时数据库只保留一份占用；平台与网关重启后已派发和待调度任务恢复，终态释放占用；模拟器按 commandId 保留接受与结果文件，重复接令和重启后不重复执行。
 - 未验证边界：未直接注入 Redis 锁 TTL 中途失效，数据库 CAS 与唯一占用约束作为独立兜底已验；未做模拟器执行中掉电的完整组合故障；点位采样随最终结果回传，未实现独立实时进度流；执行结果未知时保留占用，防止误分配。
 - 状态结论：Phase 3 已通过并收口，可进入 Phase 4 的 G4-01（尚未启动）。主规格未合并，未推送远端。
+
+## 2026-12-24 Phase 0–3 主规格合并归档交接
+
+单 Agent 依据既有验收记录合并，以下均为 v1。原 CHG 内容不变，头部阶段保留历史值。本次仅核对文档，未重跑测试，未启动 Phase 4。
+
+- [archive/CHG-PHASE0.md](../archive/CHG-PHASE0.md) → [specs/phase0-foundation.md](../specs/phase0-foundation.md)
+- [archive/CHG-F003.md](../archive/CHG-F003.md) → [specs/F003-map-point-route.md](../specs/F003-map-point-route.md)
+- [archive/CHG-F004.md](../archive/CHG-F004.md) → [specs/F004-plan-task.md](../specs/F004-plan-task.md)
+- [archive/CHG-F005.md](../archive/CHG-F005.md) → [specs/F005-dispatch.md](../specs/F005-dispatch.md)
+- [archive/CHG-F006.md](../archive/CHG-F006.md) → [specs/F006-command.md](../specs/F006-command.md)
+
+Phase 0 按 G0-02 核对指标受保护，AC-04 授权读取未验证，归 F012。F004 AC-04 保留 HTTP 控制边界。F005 AC-02 按 Phase 3 收口采用绕过锁的并发争抢证据，未直接注入 TTL 到期，AC-04 未注入模拟器执行中掉电。F005、F006 原文无 R 编号，沿用无编号规则。
+
+未合并项留在 changes/。
+
+- CHG-F001.md 的 G1-06 仅确认 M1 子集，AC-09 耗尽转人工仅单测，AC-10 未模拟真实跨节点迟到写。
+- CHG-F002.md 的 AC-01、06、11 实际结果为未验证，AC-08、09 等只覆盖部分报文。
+- CHG-F011.md 仅有心跳、接令等分项证据，AC-07 至 AC-10 仍标未验证。
+- CHG-F012.md 的完整用户管理、业务权限矩阵及审计联验待 G5。
+- CHG-COMMON-WEB.md 待验收，AC-04 授权链路另验。
+
+后续合并前须核对对应 Feature 的完整验收证据。本次到归档为止。
+
+## 2026-12-24 Phase 4 前 SDD 遗留验收收口交接
+
+- 范围：仅收口 `CHG-COMMON-WEB`、`CHG-F001`、`CHG-F002`。默认单 Agent；未启动 Phase 4，未处理 F011、F012 后续开发，未修改冻结决策，未 commit/push。
+- `CHG-COMMON-WEB`：前序轮次已完成独立复验，生成 `specs/common-web.md` 并归档为 `archive/CHG-COMMON-WEB.md`；本轮未重复执行。
+- `CHG-F001`：逐条核对 AC-01 至 AC-11，复用既有有效证据并补齐 AC-09（管理端超时、保活迟到写、清退失败重试、三次 BLOCK 耗尽转人工、远端未清退事实保留）与 AC-10（真实迟到注册、同键并发注册、轮换/停用双向及同时竞争、失败方无 Broker 调用）的真实依赖验收。实测：`python3 -B deploy/tests/device_acceptance.py -v` 1 项通过（170.692s）；`python3 -B deploy/tests/heartbeat_acceptance.py -v` 1 项通过（66.404s，`Gateway exception types: []`）；Java 21 全量构建 13 个 Maven 模块、22 个 Surefire XML、112 项测试，0 失败、0 错误、0 跳过（命令为 `env JAVA_HOME='/Applications/IntelliJ IDEA.app/Contents/jbr/Contents/Home' mvn -o -B -ntp clean verify -DargLine="-javaagent:$HOME/.m2/repository/org/mockito/mockito-core/5.17.0/mockito-core-5.17.0.jar"`）。完整验收通过，生成 v1 主规格 `specs/F001-device-management.md`，变更归档为 `archive/CHG-F001.md`；`device_acceptance.py` 扩展故障注入与并发场景，`heartbeat_acceptance.py` 修复继承夹具 `raw_api` 绑定。
+- `CHG-F002`：仅核对历史验收证据，重点核查 Phase 1 代理验收与 Phase 3 F006 联验记录，回填 AC-01 至 AC-12 实际结果。AC-01 至 AC-04、AC-09 通过；AC-05、AC-06、AC-07、AC-08、AC-10、AC-11、AC-12 为部分通过；Feature 未验收，不建主规格、不归档。剩余缺口：`G4-01` 完整六类上行（含独立 `status`、`event`）及异常包/去重/重试/死信/消费者隔离，`G4-02` 遥测存储，`G6-02` 完整故障矩阵与指标容量，`G6-03` F001–F012 P0 总验收。
+- 真实依赖联验使用隔离 Compose 项目 `robot-g106f001close`（EMQX、RabbitMQ、Redis），脚本各自启动一次性 MySQL 8 与应用；验收后已执行 `docker compose -p robot-g106f001close --env-file deploy/runtime/local.env -f deploy/compose.yaml down -v` 清理容器、网络和测试卷。
+- 状态：本轮收口到此停止，未提交、未推送。

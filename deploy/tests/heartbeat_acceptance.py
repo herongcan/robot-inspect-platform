@@ -19,6 +19,7 @@ class HeartbeatAcceptance(unittest.TestCase):
     setUpClass = classmethod(device_acceptance.DeviceAcceptance.setUpClass.__func__)
     sql = classmethod(device_acceptance.DeviceAcceptance.sql.__func__)
     app = device_acceptance.DeviceAcceptance.app
+    raw_api = device_acceptance.DeviceAcceptance.raw_api
     api = device_acceptance.DeviceAcceptance.api
     post = device_acceptance.DeviceAcceptance.post
     login = device_acceptance.DeviceAcceptance.login
