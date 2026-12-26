@@ -7,6 +7,6 @@ public record RegisteredDevice(String deviceId, String protocolType, boolean ena
         return enabled && credentialValid && deviceId != null && !deviceId.isBlank()
                 && !RESERVED_IDENTITY.equals(deviceId) && deviceId.chars().noneMatch(Character::isISOControl)
                 && !deviceId.contains("/") && !deviceId.contains("+") && !deviceId.contains("#")
-                && ("robot/" + deviceId + "/" + type.name().toLowerCase(java.util.Locale.ROOT)).equals(topic);
+                && ("robot/" + deviceId + "/" + type.suffix).equals(topic);
     }
 }

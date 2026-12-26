@@ -227,3 +227,41 @@ Phase 0 按 G0-02 核对指标受保护，AC-04 授权读取未验证，归 F012
 - `CHG-F002`：仅核对历史验收证据，重点核查 Phase 1 代理验收与 Phase 3 F006 联验记录，回填 AC-01 至 AC-12 实际结果。AC-01 至 AC-04、AC-09 通过；AC-05、AC-06、AC-07、AC-08、AC-10、AC-11、AC-12 为部分通过；Feature 未验收，不建主规格、不归档。剩余缺口：`G4-01` 完整六类上行（含独立 `status`、`event`）及异常包/去重/重试/死信/消费者隔离，`G4-02` 遥测存储，`G6-02` 完整故障矩阵与指标容量，`G6-03` F001–F012 P0 总验收。
 - 真实依赖联验使用隔离 Compose 项目 `robot-g106f001close`（EMQX、RabbitMQ、Redis），脚本各自启动一次性 MySQL 8 与应用；验收后已执行 `docker compose -p robot-g106f001close --env-file deploy/runtime/local.env -f deploy/compose.yaml down -v` 清理容器、网络和测试卷。
 - 状态：本轮收口到此停止，未提交、未推送。
+
+## 2026-12-25 G4-01 交接
+
+- 单 Agent 执行 G4-01，接手 HEAD 53def6a，仅有既存未跟踪 .DS_Store；工作树和进程检查未发现冲突。沿用 Phase 0–3 验收证据。
+- 改动包括 F002/F007/F011 变更记录、协议适配、网关发布确认、独立消费队列与 V11 去重收据、模拟器完整上行及联验脚本。完整模式显式启用。既有短反馈与原业务队列保留。
+- 红测：`FullUplinkTest` 在缺少独立 Topic 映射时失败。开发联验复用容器时死信累积为 4 条，验收改用新建隔离项目 robot-g401final，未修改断言。
+- 同一执行者停止实现后独立复跑。Java 21 `mvn -o -B -ntp clean verify` 113 项通过，0 失败、错误、跳过（/tmp/g401-independent.log）。`G401_PROJECT=robot-g401final python3 -B deploy/tests/uplink_acceptance.py -v` 1 组通过（24.332s），实用 EMQX、RabbitMQ、Redis、一次性 MySQL 8 和模拟器。双格式 12 类样本归一化和路由、伪造身份拦截、重投去重、两个独立消费故障入死信且心跳继续、真实模拟器双协议完整指令反馈通过。此前 RabbitMQ 暂停恢复和合法重投沿用有效证据。
+- G4-01 验收通过。F002 仍有完整故障、指标和容量矩阵，F011 仍有设备执行故障项，F007 尚无 G4-02 存储验收，因此保留 CHG、未合并主规格或归档。下一目标 G4-02 待授权，未启动。未 commit/push。
+
+## 2026-12-25 G4-02 交接
+
+- 单 Agent，接手 HEAD 53def6a。G4-01 未提交差异与前序交接一致；未发现本项目在途构建或写入。沿用前序证据。
+- 新增 TelemetryStore、TelemetryDelivery、遥测 REST 查询及网关队列分发。Redis 最新值由 Lua 判序并赋 TTL，TDengine 批写电量、位置、环境指标，支持原始时间范围和窗口 AVG。沿用既有 MySQL 电量投影，不新增遥测明细写库。
+- 红测 `telemetry_acceptance.py` 缺少 TelemetryStore；真实开发试跑发现 TDengine 3.3.0.0 的保留列名与监听容器工厂的 Bean 初始化环，修正后绿测通过。
+- 同一执行者使用新的 robot-g402final 隔离环境独立复跑。`mvn -o -B -ntp clean verify`（Java 21，113 项、0 失败/错误/跳过，/tmp/g402-independent.log）；`python3 -B deploy/tests/telemetry_acceptance.py -v`（1 组通过）。真实 Redis、TDengine、RabbitMQ、一次性 MySQL 8，验证批写、重投、TTL、防倒退、窗口聚合及 HTTP 鉴权。未重做 G4-01 MQTT 联验。
+- G4-02 验收通过。容量、完整故障矩阵及缓存过期后长期迟到数据的策略保留为后续风险。未授权合并主规格，本轮回填 F007 CHG。下一目标 G4-03 待授权；未启动、未提交、未推送。
+
+## 2026-12-26 G4-03 接续（验收阻塞）
+
+- 核对工作树及进程，既有 G4-01/G4-02 改动与交接一致，未发现其他在途写入。单 Agent 沿用 Phase 0–4 前序验收。
+- 新增 CHG-F008、V12 告警水位、规则 API 和双状态读取、独立 RabbitMQ 监听与网关投递。Q6 采用建议口径，按事件时间持续期、可选反向恢复阈值。
+- Java 21 平台及网关打包成功；`mvn -o -B -ntp -pl robot-platform -am -Dtest=AlarmOperatorTest -Dsurefire.failIfNoSpecifiedTests=false test` 两项通过；`git diff --check` 通过。
+- Docker API 在沙箱内拒绝访问，自动权限审核多次超时，`alarm_acceptance.py` 的红测请求和真实联验均未执行。沙箱内全量 `clean verify` 在 EmqxDeviceBrokerTest 的 20 项回环端口测试遇到 SocketException: Operation not permitted。详见 /tmp/g403-sandbox.log。
+- 恢复入口仍是 G4-03。授权后在独占 Compose 项目启动 RabbitMQ，Java 21 运行全量 `mvn -o -B -ntp clean verify`，然后 `python3 -B deploy/tests/alarm_acceptance.py -v`，夹具创建独立 MySQL 8。须实查重启、并发、复发、HTTP 和队列结果，之后逐条回填。未进入后续目标、未提交或推送。
+
+## 2026-12-26 G4-03 验收交接
+
+- 用户授权后启动隔离项目 robot-g403final 的 RabbitMQ，联验夹具创建一次性 MySQL 8。单执行者在此前实现的基础上以新进程独立复跑，沿用前序阶段证据。
+- Java 21 `mvn -o -B -ntp clean verify`：115 项通过，零失败、错误、跳过（/tmp/g403-final.log）。`python3 -B deploy/tests/alarm_acceptance.py -v`：2 组通过（25.301s）。初次 API 用例的共享夹具绑定和分页基线缺陷已修复，整个联验复跑通过。
+- AC-01 阈值、持续期等号、滞回通过；AC-02 同库重启恢复计时、旧序号拒绝、并发重投仅一条活动告警通过；AC-03 RabbitMQ 驱动复发、人工状态保留通过；AC-04 实际 HTTP 三角色、匿名、规则参数及并发版本保护通过。样本通过统一消息入口注入，未重复验证已验收的 MQTT 上行。
+- G4-03 验收通过。完整人工处理及模拟器故障矩阵留 G4-04，未启动。未合并 F008 主规格，未提交或推送。
+
+## 2026-12-26 G4-04 验收交接
+
+- 单 Agent，仅 G4-04。保留既有差异，未发现本项目在途构建；沿用 G4-03 与前序验收。新增人工处理四个 REST 操作及权限、事务审计、模拟器设备级温度注入和真实联验，更新 F008、F011、API 契约及运行手册。
+- 红测：`alarm_handling_acceptance.py` 中 OPERATOR 确认未知告警实际 403、预期 404。开发绿测通过后换用全新 robot-g404final 项目及一次性 MySQL 8，独立复验 EMQX、RabbitMQ、Redis 和两台模拟器。Java 21 `mvn -o -B -ntp clean verify` 115 项通过，0 失败、错误、跳过（/tmp/g404-independent.log）；`python3 -B deploy/tests/alarm_handling_acceptance.py -v` 1 组通过（29.825s），`git diff --check` 通过。
+- F008 AC-05 至 AC-07 通过：四步人工状态、非法顺序、系统恢复保留人工状态、身份拒绝、审计回滚及温度复发。F011 AC-10 仅温度场景通过，其他故障项保持原状态。
+- G4-04 验收通过，隔离容器、网络及卷已回收。未进入下一目标，未提交、推送或合并主规格。

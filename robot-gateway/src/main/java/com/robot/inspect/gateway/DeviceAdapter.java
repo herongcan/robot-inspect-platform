@@ -32,22 +32,58 @@ interface DeviceAdapter {
         Map<String, Object> payload = Map.of();
         if (type == DeviceMessage.MessageType.TELEMETRY) {
             var battery = body.path("batteryLevel");
-            if (!body.isObject() || body.size() != 1 || !battery.isIntegralNumber()
-                    || !battery.canConvertToInt() || battery.intValue() < 0 || battery.intValue() > 100) {
-                throw new IllegalArgumentException("Invalid battery telemetry");
+            boolean level = body.has("batteryLevel");
+            boolean position = body.has("x") || body.has("y") || body.has("theta");
+            boolean metric = body.has("metric") || body.has("unit") || body.has("value");
+            int expected = (level ? 1 : 0) + (position ? 3 : 0) + (metric ? 3 : 0)
+                    + (body.has("charging") ? 1 : 0);
+            if (!body.isObject() || expected == 0 || body.size() != expected
+                    || (level && (!battery.isIntegralNumber() || !battery.canConvertToInt()
+                        || battery.intValue() < 0 || battery.intValue() > 100))
+                    || (body.has("charging") && (!level || !body.path("charging").isBoolean()))
+                    || (position && (!number(body, "x") || !number(body, "y") || !number(body, "theta")))
+                    || (metric && (!body.path("metric").asText().matches("[a-z][a-z0-9_]{0,31}")
+                        || java.util.List.of("battery", "position").contains(body.path("metric").asText())
+                        || !body.path("unit").asText().matches("[A-Za-z0-9%_/-]{1,16}") || !number(body, "value")))) {
+                throw new IllegalArgumentException("Invalid telemetry payload");
             }
-            payload = Map.of("batteryLevel", battery.intValue());
-        } else if (!body.isObject() || !body.isEmpty()) {
-            throw new IllegalArgumentException("Expected an empty heartbeat object");
+            payload = JSON.convertValue(body, new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>() {});
+        } else {
+            if (!body.isObject()) {
+                throw new IllegalArgumentException("Expected payload object");
+            }
+            switch (type) {
+                case HEARTBEAT -> {
+                    if (!body.isEmpty()) throw new IllegalArgumentException("Unexpected heartbeat payload");
+                }
+                case DEVICE_STATUS -> text(body, "runningStatus");
+                case DEVICE_EVENT -> text(body, "eventType");
+                case COMMAND_ACK, COMMAND_RESULT -> {
+                    if (!text(body, "commandId").matches("[0-9a-f-]{36}")
+                            || (type == DeviceMessage.MessageType.COMMAND_RESULT && !body.path("success").isBoolean())) {
+                        throw new IllegalArgumentException("Invalid command feedback");
+                    }
+                }
+                default -> throw new IllegalArgumentException("Unsupported uplink");
+            }
+            payload = JSON.convertValue(body,
+                    new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
         }
         return new DeviceMessage(text(frame, keys.messageId()), registeredId, type,
                 positiveLong(frame, keys.timestamp()), positiveLong(frame, keys.sequence()), text(frame, keys.traceId()),
                 SCHEMA_VERSION, payload, getProtocolType());
     }
 
+    com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    private static boolean number(JsonNode body, String field) {
+        var value = body.path(field);
+        return value.isNumber() && Double.isFinite(value.asDouble());
+    }
+
     private static String text(JsonNode frame, String key) {
         String value = frame.path(key).textValue();
-        if (value == null || value.isBlank() || value.codePoints().anyMatch(codePoint ->
+        if (value == null || value.isBlank() || value.length() > 128 || value.codePoints().anyMatch(codePoint ->
                 Character.isISOControl(codePoint) || Character.getType(codePoint) == Character.SURROGATE)) {
             throw new IllegalArgumentException("Invalid uplink text field");
         }

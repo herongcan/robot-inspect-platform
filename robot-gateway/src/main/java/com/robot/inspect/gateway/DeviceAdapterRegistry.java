@@ -54,9 +54,12 @@ public final class DeviceAdapterRegistry {
     }
 
     public DeviceMessage decodeUplink(RegisteredDevice device, String topic, byte[] payload) {
-        var type = topic != null && topic.endsWith("/telemetry")
-                ? DeviceMessage.MessageType.TELEMETRY : DeviceMessage.MessageType.HEARTBEAT;
-        return decode(device, topic, payload, type);
+        for (var type : DeviceMessage.MessageType.values()) {
+            if (device != null && device.accepts(topic, type)) {
+                return decode(device, topic, payload, type);
+            }
+        }
+        throw new IllegalArgumentException("Unauthorized device or uplink topic");
     }
 
     private DeviceMessage decode(RegisteredDevice device, String topic, byte[] payload, DeviceMessage.MessageType type) {
@@ -67,8 +70,8 @@ public final class DeviceAdapterRegistry {
         return adapter.normalizeMessage(parseMessage(payload), device.deviceId(), type);
     }
 
-    private static JsonNode parseMessage(byte[] payload) {
-        if (payload == null || payload.length == 0) {
+    static JsonNode parseMessage(byte[] payload) {
+        if (payload == null || payload.length == 0 || payload.length > 262144) {
             throw new IllegalArgumentException("Missing uplink");
         }
         try {

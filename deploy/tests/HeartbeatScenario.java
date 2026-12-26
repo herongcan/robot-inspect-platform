@@ -23,6 +23,8 @@ class HeartbeatScenario {
                         runner.start(id);
                     }
                     case "stop" -> runner.stop(id);
+                    case "alarm-fault" -> runner.temperatureSample(id, true);
+                    case "alarm-recover" -> runner.temperatureSample(id, false);
                     default -> throw new IllegalArgumentException();
                 }
                 System.out.println("ok");

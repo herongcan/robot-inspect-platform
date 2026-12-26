@@ -1,0 +1,11 @@
+CREATE TABLE alarm_rule_state (
+ id BIGINT AUTO_INCREMENT PRIMARY KEY,
+ rule_id VARCHAR(64) NOT NULL,
+ device_id VARCHAR(64) NOT NULL,
+ generation INT NOT NULL DEFAULT 0,
+ rule_version INT NOT NULL DEFAULT -1,
+ sequence BIGINT NOT NULL DEFAULT 0,
+ event_ms BIGINT NOT NULL DEFAULT 0,
+ since_ms BIGINT,
+ UNIQUE (rule_id,device_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

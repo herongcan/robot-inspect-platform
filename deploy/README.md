@@ -132,3 +132,19 @@ python3 -B deploy/tests/dispatch_acceptance.py -v
 ```
 
 设备 ACK 默认等待 15 秒，最多重试 3 次，退避从 1 秒开始翻倍；配置为 `ROBOT_COMMAND_ACK_SECONDS`、`ROBOT_COMMAND_MAX_RETRIES`。初始发送租约由 `ROBOT_COMMAND_LEASE_SECONDS` 配置。已确认接收但执行结果未知的设备占用仍保留，避免二次分配。首次设备位置未知时距离项计零。评分使用最近一次成功巡检的终点、当前电量、所需能力覆盖率及最近一小时任务量。测试故障超时采用缩短的 ACK 等待时间。
+
+## G4-01 · 六类上行
+
+平台、网关和模拟器设置 `ROBOT_UPLINK_FULL=true`。网关身份额外订阅 `robot/+/status`、`robot/+/event` 以及两条指令反馈 Topic。若要启用指令反馈业务处理，同时沿用 Phase 3 的指令配置。两种协议沿用九字段键名，状态 payload 用 `runningStatus`，事件用 `eventType`，指令反馈用 `commandId`，结果另带布尔型 `success`。旧短格式反馈继续支持。
+
+使用全新的隔离 Compose 项目并将同一个项目名传给 `G401_PROJECT`，例如 `robot-g401check`。启动 EMQX、RabbitMQ、Redis 后运行 `python3 -B deploy/tests/uplink_acceptance.py -v`。脚本自建独立 MySQL 8。消费收据和死信分别位于 `normalized_uplink_receipt`、`robot.ingress.normalized.dead`。测试验证两个持久失败样本进入死信，后续收据和既有心跳仍成功。
+
+## G4-02 · 遥测存储
+
+平台和网关设置 `ROBOT_TELEMETRY_ENABLED=true`，沿用设备接入配置。平台配置 `ROBOT_TELEMETRY_URL`（默认本机 16041 的 `/rest/sql`）、`ROBOT_TELEMETRY_USER` 和 `ROBOT_TELEMETRY_PASSWORD`。可选配置为 `ROBOT_TELEMETRY_DATABASE`、`ROBOT_TELEMETRY_KEEP_DAYS` 和 `ROBOT_TELEMETRY_TTL_SECONDS`，默认值分别为 `robot_telemetry`、30 和 60。启动时幂等创建数据库与超级表。凭证只经环境注入。
+
+在独立 Compose 项目启动 Redis、RabbitMQ 和 TDengine 后，使用 Java 21 完成 Maven 构建，再运行 `python3 -B deploy/tests/telemetry_acceptance.py -v`。验收脚本另启动一次性 MySQL，覆盖批写、重投、查询及权限。关闭存储开关回到原接入路径，现有历史数据与队列保留。
+
+## G4-04 · 告警人工处理与温度故障验收
+
+沿用 G4-01 的完整上行配置，平台和网关同时启用 `ROBOT_ALARM_ENABLED=true`。用独立 Compose 项目启动 EMQX、RabbitMQ 和 Redis，Java 21 打包后执行 `python3 -B deploy/tests/alarm_handling_acceptance.py -v`。脚本建立两台独立模拟器身份和一次性 MySQL 8。故障操作只向目标设备发送温度样本（异常 75 C，恢复 20 C），使用正常 MQTT 遥测路径。未使用故障操作时，模拟器的既有遥测行为保持不变。

@@ -120,7 +120,10 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
     }
 
     private void subscribe() throws MqttException {
-        String[] topics = env.getProperty("robot.command.enabled", Boolean.class, false)
+        String[] topics = env.getProperty("robot.uplink.full", Boolean.class, false)
+                ? java.util.Arrays.stream(DeviceMessage.MessageType.values()).map(type -> "robot/+/" + type.suffix)
+                    .toArray(String[]::new)
+                : env.getProperty("robot.command.enabled", Boolean.class, false)
                 ? new String[]{"robot/+/heartbeat", "robot/+/telemetry", "robot/+/command/ack", "robot/+/command/result"}
                 : new String[]{"robot/+/heartbeat", "robot/+/telemetry"};
         int[] qos = new int[topics.length];
@@ -163,8 +166,9 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
                 throw new IllegalStateException("Device lookup timed out");
             }
             var profile = json.readValue(reply, Uplink.Profile.class);
-            if (feedback) {
-                forwardFeedback(packet.getPayload(), id, profile, parts[3]);
+            boolean full = env.getProperty("robot.uplink.full", Boolean.class, false);
+            if (feedback && (!full || isLegacyFeedback(packet.getPayload(), parts[3]))) {
+                forwardFeedback(packet.getPayload(), id, profile, parts[3], full, received);
                 pending.complete();
                 return;
             }
@@ -184,12 +188,30 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
             var event = new Uplink(frame.messageId(), id, frame.messageType().name(), frame.timestamp(),
                     frame.sequence(), frame.traceId(), frame.schemaVersion(), frame.payload(), frame.protocolType(),
                     profile.credentialVersion(), received);
-            var message = MessageBuilder.withBody(json.writeValueAsBytes(event))
-                    .setDeliveryMode(MessageDeliveryMode.PERSISTENT).setMessageId(frame.messageId()).build();
-            var receipt = new CorrelationData();
-            rabbit.send(Uplink.STATUS, message, receipt);
-            if (!receipt.getFuture().get(5, TimeUnit.SECONDS).isAck() || receipt.getReturned() != null) {
-                throw new IllegalStateException("Unconfirmed status delivery");
+            if (full) {
+                confirmed(Uplink.NORMALIZED, event, frame.messageId());
+            }
+            switch (frame.messageType()) {
+                case HEARTBEAT -> confirmed(Uplink.STATUS, event, frame.messageId());
+                case TELEMETRY -> {
+                    if (frame.payload().containsKey("batteryLevel")) {
+                        confirmed(Uplink.STATUS, event, frame.messageId());
+                    }
+                    if (env.getProperty("robot.telemetry.enabled", Boolean.class, false)) {
+                        confirmed(Uplink.TELEMETRY, event, frame.messageId());
+                    }
+                    if (env.getProperty("robot.alarm.enabled", Boolean.class, false)) {
+                        confirmed(Uplink.ALARM, event, frame.messageId());
+                    }
+                }
+                case COMMAND_ACK, COMMAND_RESULT -> {
+                    if (env.getProperty("robot.command.enabled", Boolean.class, false)) {
+                        boolean ack = frame.messageType() == DeviceMessage.MessageType.COMMAND_ACK;
+                        confirmed(CommandFeedback.QUEUE, new CommandFeedback((String) frame.payload().get("commandId"),
+                                id, profile.credentialVersion(), ack ? "ACK" : "RESULT", frame.payload()), frame.messageId());
+                    }
+                }
+                default -> { }
             }
             pending.complete();
             metrics.counter("robot.ingress.published").increment();
@@ -201,7 +223,17 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
         }
     }
 
-    private void forwardFeedback(byte[] body, String id, Uplink.Profile profile, String suffix) throws Exception {
+    private boolean isLegacyFeedback(byte[] bytes, String suffix) {
+        try {
+            var frame = DeviceAdapterRegistry.parseMessage(bytes);
+            return frame != null && frame.isObject() && frame.size() == ("ack".equals(suffix) ? 2 : 3);
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
+    private void forwardFeedback(byte[] body, String id, Uplink.Profile profile, String suffix,
+                                 boolean full, long received) throws Exception {
         if (profile.credentialVersion() <= 0 || body.length > 262144) {
             return;
         }
@@ -227,9 +259,23 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
         var event = new CommandFeedback(command, id, profile.credentialVersion(), ack ? "ACK" : "RESULT",
                 ack ? java.util.Map.of() : json.convertValue(result,
                         new com.fasterxml.jackson.core.type.TypeReference<java.util.Map<String, Object>>() {}));
+        if (full) {
+            String messageId = command + ":" + suffix;
+            var payload = new java.util.LinkedHashMap<>(event.result());
+            payload.put("commandId", command);
+            confirmed(Uplink.NORMALIZED, new Uplink(messageId, id, ack ? "COMMAND_ACK" : "COMMAND_RESULT",
+                    received, received, command, "1.0", payload, profile.protocolType(),
+                    profile.credentialVersion(), received), messageId);
+        }
+        if (env.getProperty("robot.command.enabled", Boolean.class, false)) {
+            confirmed(CommandFeedback.QUEUE, event, command);
+        }
+    }
+
+    private void confirmed(String queue, Object event, String messageId) throws Exception {
         var receipt = new CorrelationData();
-        rabbit.send(CommandFeedback.QUEUE, MessageBuilder.withBody(json.writeValueAsBytes(event))
-                .setDeliveryMode(MessageDeliveryMode.PERSISTENT).build(), receipt);
+        rabbit.send(queue, MessageBuilder.withBody(json.writeValueAsBytes(event))
+                .setMessageId(messageId).setDeliveryMode(MessageDeliveryMode.PERSISTENT).build(), receipt);
         if (!receipt.getFuture().get(5, TimeUnit.SECONDS).isAck() || receipt.getReturned() != null) {
             throw new IllegalStateException("Unconfirmed command feedback");
         }

@@ -59,6 +59,9 @@ final class MqttSession implements AutoCloseable {
             client.setTimeToWait(OPERATION_MILLIS);
             connect();
             subscribeCommands();
+            if (fullUplink()) {
+                sendState("event", "DEVICE_EVENT", java.util.Map.of("eventType", "BOOT"));
+            }
             publish();
             var scheduler = Executors.newSingleThreadScheduledExecutor(
                     Thread.ofPlatform().name("heartbeat-" + device.deviceId()).factory());
@@ -92,7 +95,7 @@ final class MqttSession implements AutoCloseable {
 
     private void subscribeCommands() throws IOException, MqttException {
         var transport = client;
-        var commands = new SimulatedCommands(config, device);
+        var commands = new SimulatedCommands(config, device, sequence, fullUplink());
         int[] granted = transport.subscribeWithResponse("robot/" + device.deviceId() + "/command", 1,
                 (topic, message) -> {
                     if (!message.isRetained()) {
@@ -133,8 +136,35 @@ final class MqttSession implements AutoCloseable {
         }
         byte[] frame = device.protocolType().encode(device.deviceId(), reserved, System.currentTimeMillis());
         client.publish("robot/" + device.deviceId() + "/heartbeat", frame, 1, false);
+        if (fullUplink()) {
+            sendState("status", "DEVICE_STATUS", java.util.Map.of("runningStatus", "IDLE"));
+            long telemetrySequence = sequence.next();
+            client.publish("robot/" + device.deviceId() + "/telemetry",
+                    device.protocolType().telemetry(device.deviceId(), telemetrySequence, System.currentTimeMillis()),
+                    1, false);
+        }
         previous = latest;
         latest = frame;
+    }
+
+    private boolean fullUplink() {
+        return Boolean.parseBoolean(System.getenv("ROBOT_UPLINK_FULL"));
+    }
+
+    synchronized void temperatureSample(boolean fault) throws IOException, MqttException {
+        if (client == null || !client.isConnected()) {
+            throw new IllegalStateException("Simulator device is disconnected");
+        }
+        sendState("telemetry", "TELEMETRY", java.util.Map.of(
+                "metric", "temperature", "value", fault ? 75 : 20, "unit", "C"));
+    }
+
+    private void sendState(String suffix, String type, java.util.Map<String, ?> payload)
+            throws IOException, MqttException {
+        client.publish("robot/" + device.deviceId() + "/" + suffix,
+                device.protocolType().uplink(device.deviceId(), sequence.next(), System.currentTimeMillis(), type,
+                        java.util.UUID.randomUUID().toString(),
+                        new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(payload)), 1, false);
     }
 
     @Override

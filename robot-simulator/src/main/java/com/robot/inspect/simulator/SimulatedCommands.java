@@ -20,13 +20,27 @@ final class SimulatedCommands {
     private final boolean vendorA;
     private final Path directory;
     private final Executor executor;
+    private final HeartbeatProtocol protocol;
+    private final SequenceStore fullSequence;
+
+    SimulatedCommands(SimulatorConfig config, SimulatorConfig.Device device, SequenceStore sequence, boolean full)
+            throws IOException {
+        this(config, device, SimulatedCommands::simulate, full ? sequence : null);
+    }
 
     SimulatedCommands(SimulatorConfig config, SimulatorConfig.Device device) throws java.io.IOException {
         this(config, device, SimulatedCommands::simulate);
     }
 
     SimulatedCommands(SimulatorConfig config, SimulatorConfig.Device device, Executor executor) throws java.io.IOException {
+        this(config, device, executor, null);
+    }
+
+    private SimulatedCommands(SimulatorConfig config, SimulatorConfig.Device device, Executor executor,
+                              SequenceStore fullSequence) throws IOException {
         this.device = device.deviceId();
+        this.protocol = device.protocolType();
+        this.fullSequence = fullSequence;
         vendorA = device.protocolType() == HeartbeatProtocol.MQTT_VENDOR_A;
         this.executor = executor;
         directory = Files.createDirectories(config.stateDirectory().resolve("commands")
@@ -106,19 +120,30 @@ final class SimulatedCommands {
     }
 
     private void publishAck(MqttClient client, String id) throws IOException, org.eclipse.paho.client.mqttv3.MqttException {
-        client.publish("robot/" + device + "/command/ack", JSON.writeValueAsBytes(identity(id)), 1, false);
+        var payload = JSON.createObjectNode().put("commandId", id);
+        client.publish("robot/" + device + "/command/ack",
+                fullSequence == null ? JSON.writeValueAsBytes(identity(id))
+                        : fullFrame(id, "ack", "COMMAND_ACK", payload), 1, false);
     }
 
     private void publishResult(MqttClient client, String id, JsonNode result, Path delivered)
             throws IOException, org.eclipse.paho.client.mqttv3.MqttException {
         var response = identity(id);
         response.set(vendorA ? "result" : "body", result);
-        client.publish("robot/" + device + "/command/result", JSON.writeValueAsBytes(response), 1, false);
+        var payload = (com.fasterxml.jackson.databind.node.ObjectNode) result.deepCopy();
+        payload.put("commandId", id);
+        client.publish("robot/" + device + "/command/result",
+                fullSequence == null ? JSON.writeValueAsBytes(response)
+                        : fullFrame(id, "result", "COMMAND_RESULT", payload), 1, false);
         Files.write(delivered, new byte[0]);
     }
 
     private com.fasterxml.jackson.databind.node.ObjectNode identity(String id) {
         return JSON.createObjectNode().put(vendorA ? "commandId" : "cid", id).put(vendorA ? "deviceId" : "id", device);
+    }
+
+    private byte[] fullFrame(String id, String suffix, String type, JsonNode payload) throws IOException {
+        return protocol.uplink(device, fullSequence.next(), System.currentTimeMillis(), type, id + ":" + suffix, payload);
     }
 
     private static JsonNode simulate(String type, JsonNode payload) {

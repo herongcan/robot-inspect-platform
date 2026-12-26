@@ -57,6 +57,10 @@ public final class SimulatorRunner implements AutoCloseable {
         return session(deviceId).isRunning();
     }
 
+    public void temperatureSample(String deviceId, boolean fault) throws IOException, MqttException {
+        session(deviceId).temperatureSample(fault);
+    }
+
     private MqttSession session(String deviceId) {
         MqttSession session = sessions.get(deviceId);
         if (session == null) {

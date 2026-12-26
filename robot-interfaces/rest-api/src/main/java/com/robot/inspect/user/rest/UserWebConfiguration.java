@@ -41,6 +41,18 @@ public class UserWebConfiguration {
                         AnonymousAuthenticationFilter.class)
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(publicEndpoints).permitAll()
+                        .requestMatchers(paths.matcher(HttpMethod.POST, "/api/v1/alarms/{id}/acknowledge"),
+                                paths.matcher(HttpMethod.POST, "/api/v1/alarms/{id}/start-processing"),
+                                paths.matcher(HttpMethod.POST, "/api/v1/alarms/{id}/resolve"),
+                                paths.matcher(HttpMethod.POST, "/api/v1/alarms/{id}/close"))
+                        .hasAnyAuthority(Role.ADMIN.name(), Role.OPERATOR.name())
+                        .requestMatchers(paths.matcher(HttpMethod.GET, "/api/v1/alarm-rules"),
+                                paths.matcher(HttpMethod.GET, "/api/v1/alarms"),
+                                paths.matcher(HttpMethod.GET, "/api/v1/alarms/{id}"))
+                        .hasAnyAuthority(Role.ADMIN.name(), Role.OPERATOR.name(), Role.VIEWER.name())
+                        .requestMatchers(paths.matcher(HttpMethod.POST, "/api/v1/alarm-rules"),
+                                paths.matcher(HttpMethod.PUT, "/api/v1/alarm-rules/{id}"))
+                        .hasAuthority(Role.ADMIN.name())
                         .requestMatchers(paths.matcher(HttpMethod.GET, "/api/v1/maps"),
                                 paths.matcher(HttpMethod.GET, "/api/v1/maps/**"),
                                 paths.matcher(HttpMethod.GET, "/api/v1/points"),
@@ -70,7 +82,10 @@ public class UserWebConfiguration {
                         .requestMatchers(paths.matcher(HttpMethod.GET, "/api/v1/auth/me"),
                                 paths.matcher(HttpMethod.GET, "/api/v1/devices"),
                                 paths.matcher(HttpMethod.GET, "/api/v1/devices/{deviceId}"),
-                                paths.matcher(HttpMethod.GET, "/api/v1/devices/{deviceId}/status"))
+                                paths.matcher(HttpMethod.GET, "/api/v1/devices/{deviceId}/status"),
+                                paths.matcher(HttpMethod.GET, "/api/v1/devices/{deviceId}/telemetry"),
+                                paths.matcher(HttpMethod.GET, "/api/v1/devices/{deviceId}/telemetry/latest"),
+                                paths.matcher(HttpMethod.GET, "/api/v1/devices/{deviceId}/telemetry/history"))
                         .hasAnyAuthority(Role.ADMIN.name(), Role.OPERATOR.name(), Role.VIEWER.name())
                         .requestMatchers(paths.matcher(HttpMethod.GET, "/actuator/prometheus"),
                                 paths.matcher(HttpMethod.POST, "/api/v1/devices"),

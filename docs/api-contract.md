@@ -106,6 +106,8 @@
 | GET | `/devices/{deviceId}/telemetry/latest` | 全角色 | 优先 Redis |
 | GET | `/devices/{deviceId}/telemetry/history` | 全角色 | TDengine 按时间范围/窗口聚合 |
 
+启用遥测存储后，根路径与 `/latest` 返回同一指标的 Redis 最新值。参数 `metric` 默认为 `battery`，也可用 `position` 或环境指标编码。最新值包含时间戳（UTC 毫秒）、序号、凭证代次和指标值。缓存未命中返回空值。历史需提供 ISO-8601 `start` 与 `end`，使用左闭右开时间范围，最长七天，最多返回 1000 行。可选 `windowSeconds` 启用 TDengine 时间窗平均值及样本数。原始行和聚合行按对应指标的查询列顺序返回。
+
 ### 4.7 告警（F008，P0）
 | 方法 | 路径 | 角色 | 说明 |
 |---|---|---|---|
@@ -115,6 +117,10 @@
 | POST | `/alarms/{alarmId}/start-processing` | OPERATOR / ADMIN | ACKNOWLEDGED → PROCESSING |
 | POST | `/alarms/{alarmId}/resolve` | OPERATOR / ADMIN | 必须 `conditionStatus = RECOVERED` 且 `handlingStatus = PROCESSING` |
 | POST | `/alarms/{alarmId}/close` | OPERATOR / ADMIN | 必须 `handlingStatus = RESOLVED` |
+
+人工操作成功返回更新后的告警对象。重复或非法顺序返回 409。`resolve` 可提交 `description`（最长 2048 字符）。人工状态与成功审计同事务提交，操作人取自登录身份。
+
+规则输入包含 `ruleName`、`metric`、`operator`、`threshold`、`durationSeconds`、`alarmLevel`，可选 `deviceType`、`deviceId`、`recoveryThreshold`、`enabled`（创建时默认 true）。编辑须提供 `version` 和 `enabled`，保留原指标和适用范围。版本或范围冲突返回 409。G4-03 的恢复只更新条件状态。
 
 ### 4.8 巡检记录（F010，P0）
 | 方法 | 路径 | 角色 |
