@@ -1,11 +1,13 @@
 package com.robot.inspect.platform;
 
 import com.robot.inspect.common.device.DeviceBroker;
+import com.robot.inspect.device.mysql.MySqlDeviceConfiguration;
 import com.robot.inspect.mqtt.EmqxDeviceBroker;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
@@ -15,6 +17,7 @@ import java.net.URI;
 @ConditionalOnProperty(name = "EMQX_DASHBOARD_PASSWORD")
 @EnableScheduling
 @ComponentScan("com.robot.inspect.device")
+@Import(MySqlDeviceConfiguration.class)
 class DeviceModule {
     @Bean
     DeviceBroker deviceBroker(Environment env) {

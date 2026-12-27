@@ -1,0 +1,12 @@
+com/robot/inspect/command/application/DefaultRobotDispatchStrategy.class
+com/robot/inspect/command/application/DispatchPolicy.class
+com/robot/inspect/command/application/CommandOutcomes.class
+com/robot/inspect/command/application/CommandOutcomeRepository.class
+com/robot/inspect/command/application/CommandOutcomeRepository$CommandRow.class
+com/robot/inspect/command/application/CommandRepository.class
+com/robot/inspect/command/application/DeviceCommands.class
+com/robot/inspect/command/application/DispatchCoordinator.class
+com/robot/inspect/command/application/CommandOutcomeRepository$CommandSnapshot.class
+com/robot/inspect/command/application/CommandDispatcher.class
+com/robot/inspect/command/application/DeviceCommands$Command.class
+com/robot/inspect/command/application/CommandRepository$StoredCommand.class

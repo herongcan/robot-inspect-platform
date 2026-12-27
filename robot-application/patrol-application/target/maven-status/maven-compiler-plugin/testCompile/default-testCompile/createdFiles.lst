@@ -1,0 +1,4 @@
+com/robot/inspect/patrol/application/PatrolTasksTest.class
+com/robot/inspect/patrol/application/PatrolResourcesTest$FakeRepository.class
+com/robot/inspect/patrol/application/PatrolRoutesTest.class
+com/robot/inspect/patrol/application/PatrolResourcesTest.class

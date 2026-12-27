@@ -1,5 +1,6 @@
 package com.robot.inspect.platform;
 
+import com.robot.inspect.patrol.application.PatrolTasks;
 import org.springframework.boot.SpringApplication;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;

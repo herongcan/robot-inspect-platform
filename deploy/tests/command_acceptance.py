@@ -17,6 +17,7 @@ class CommandAcceptance(unittest.TestCase):
     sql = classmethod(DeviceAcceptance.sql.__func__)
     app = DeviceAcceptance.app
     api = DeviceAcceptance.api
+    raw_api = DeviceAcceptance.raw_api
     login = DeviceAcceptance.login
 
     def test_outbox_and_idempotency(self):

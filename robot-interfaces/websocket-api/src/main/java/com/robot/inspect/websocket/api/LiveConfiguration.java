@@ -1,0 +1,44 @@
+package com.robot.inspect.websocket.api;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.robot.inspect.common.mq.Uplink;
+import com.robot.inspect.common.security.JwtAccessTokens;
+import com.robot.inspect.device.DeviceStatus;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.amqp.core.Queue;
+import org.springframework.amqp.core.QueueBuilder;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.socket.config.annotation.EnableWebSocket;
+import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
+
+@Configuration(proxyBeanMethods = false)
+@EnableWebSocket
+@ConditionalOnProperty(name = "robot.websocket.enabled", havingValue = "true")
+public class LiveConfiguration {
+    @Bean
+    LiveWebSocket liveWebSocket(JwtAccessTokens tokens, ObjectMapper json, MeterRegistry metrics,
+                                @Value("${robot.websocket.max-sessions:128}") int maxSessions,
+                                @Value("${robot.websocket.buffer:32}") int buffer) {
+        return new LiveWebSocket(tokens, json, metrics, maxSessions, buffer);
+    }
+
+    @Bean
+    WebSocketConfigurer liveWebSocketConfigurer(LiveWebSocket sockets) {
+        return registry -> registry.addHandler(sockets, "/api/v1/ws")
+                .addInterceptors(new LiveHandshakeInterceptor());
+    }
+
+    @Bean
+    LiveDelivery liveDelivery(ObjectMapper json, DeviceStatus devices, LiveWebSocket sockets) {
+        return new LiveDelivery(json, devices, sockets);
+    }
+
+    @Bean
+    static Queue liveQueue() {
+        return QueueBuilder.durable(Uplink.LIVE).ttl(15000).maxLength(256)
+                .maxLengthBytes(8 * 1024 * 1024).build();
+    }
+}

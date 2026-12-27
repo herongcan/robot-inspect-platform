@@ -14,14 +14,15 @@
 
 ## 验收
 
-| 编号 | 场景 | 预期 | 测试或手工验证证据 |
+| 编号 | 场景 | 预期 | 验证与结果 |
 | --- | --- | --- | --- |
-| AC-01 | 固定样本与无候选 | 分数及并列结果可复算，无候选保持待调度 | 通过。固定评分样本、无电量候选保留 PENDING、两种能力匹配已验。 |
-| AC-02 | 多任务争抢同一设备，Redis 锁中途失效 | MySQL CAS 与唯一占用约束只允许一次分配 | 通过数据库兜底，边界明确。并发请求绕过 Redis 锁并与自动扫描争抢同一设备，数据库只保留一份占用；未直接注入 Redis TTL 到期，但数据库安全不依赖该锁。 |
-| AC-03 | 多机导航、点位采集、任务终态 | 按任务与指令 ID 关联进度，可靠释放占用 | 通过双机正向闭环。地图点位、路线、任务、指令、采样结果相互关联，终态归还设备。 |
-| AC-04 | 模拟器断线及平台重启 | 不因断线认定任务结束，重连同步且待执行记录可恢复 | 通过。无应用 ACK 的原会话断开后，待调度和已分派任务经平台及网关重启继续完成，终态释放占用。模拟器本地状态机按 commandId 保留接受与结果文件，重复接令复用结果；未单独注入 Redis TTL 到期或模拟器执行中掉电。 |
+| AC-01 | 固定样本与无候选 | 分数及并列结果可复算，无候选保持待调度 | 通过。`dispatch_acceptance.py`、`DefaultRobotDispatchStrategyTest` |
+| AC-02 | 多任务争抢同一设备，Redis 锁中途失效 | MySQL CAS 与唯一占用约束只允许一次分配 | 通过。`dispatch_acceptance.py`、`PatrolDispatchTest`（未直接注入 Redis TTL 到期） |
+| AC-03 | 多机导航、点位采集、任务终态 | 按任务与指令 ID 关联进度，可靠释放占用 | 通过。`dispatch_acceptance.py` |
+| AC-04 | 模拟器断线及平台重启 | 不因断线认定任务结束，重连同步且待执行记录可恢复 | 通过。`dispatch_acceptance.py`（未单独注入 Redis TTL 到期或模拟器执行中掉电） |
 
-复现命令或步骤 Java 21 下执行 `mvn -o -B -ntp clean verify`、`python3 -B deploy/tests/dispatch_acceptance.py -v`。
+复现入口：见 `deploy/README.md`；脚本 `deploy/tests/dispatch_acceptance.py`。命令、计数与证据索引见
+[CHG-F005 归档](../archive/CHG-F005.md)。
 
 ## 实现与交接
 

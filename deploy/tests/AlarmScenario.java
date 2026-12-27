@@ -1,5 +1,6 @@
 package com.robot.inspect.platform;
 
+import com.robot.inspect.alarm.application.AlarmEngine;
 import com.robot.inspect.common.mq.Uplink;
 import org.springframework.boot.SpringApplication;
 import org.springframework.jdbc.core.JdbcTemplate;

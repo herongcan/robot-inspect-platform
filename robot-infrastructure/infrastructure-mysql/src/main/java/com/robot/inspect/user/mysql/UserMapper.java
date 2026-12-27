@@ -25,6 +25,9 @@ public interface UserMapper extends BaseMapper<UserMapper.UserRow> {
 
     record ProfileRow(String userId, String username, String status, long securityVersion, String roleCode) {}
 
+    record ManagedUserRow(String userId, String username, String status, long securityVersion,
+                          Instant lastLoginAt, String roleCode) {}
+
     @Select("SELECT id FROM sys_role WHERE role_code = 'ADMIN' FOR UPDATE")
     Long lockAdminRole();
 
@@ -75,4 +78,63 @@ public interface UserMapper extends BaseMapper<UserMapper.UserRow> {
             AND trace_id = #{event.traceId} AND occurred_at = #{event.occurredAt}
             """)
     boolean sameAudit(@Param("event") SecurityAudit.Event event);
+
+    @Select("""
+            SELECT u.user_id AS userId, u.username, u.status, u.security_version AS securityVersion,
+                   u.last_login_at AS lastLoginAt, r.role_code AS roleCode
+            FROM sys_user u
+            LEFT JOIN sys_user_role ur ON ur.user_id = u.user_id
+            LEFT JOIN sys_role r ON r.id = ur.role_id
+            WHERE u.user_id = #{userId}
+            ORDER BY r.id
+            """)
+    List<ManagedUserRow> findManagedUser(@Param("userId") String userId);
+
+    @Select("SELECT user_id FROM sys_user ORDER BY id LIMIT #{limit} OFFSET #{offset}")
+    List<String> listManagedUserIds(@Param("limit") int limit, @Param("offset") long offset);
+
+    @Select("SELECT COUNT(*) FROM sys_user")
+    long countUsers();
+
+    @Select("""
+            SELECT COUNT(*) FROM sys_user u
+            JOIN sys_user_role ur ON ur.user_id = u.user_id
+            JOIN sys_role r ON r.id = ur.role_id
+            WHERE r.role_code = 'ADMIN' AND u.status = 'ENABLED'
+            """)
+    long countEnabledAdmins();
+
+    @Delete("DELETE FROM sys_user_role WHERE user_id = #{userId}")
+    int deleteManagedUserRoles(@Param("userId") String userId);
+
+    @Insert("""
+            INSERT INTO sys_user_role (user_id, role_id)
+            SELECT #{userId}, id FROM sys_role WHERE role_code = #{roleCode}
+            """)
+    int bindManagedRole(@Param("userId") String userId, @Param("roleCode") String roleCode);
+
+    @Update("""
+            UPDATE sys_user
+            SET username = COALESCE(#{username,jdbcType=VARCHAR}, username),
+                password_hash = COALESCE(#{passwordHash,jdbcType=VARCHAR}, password_hash),
+                security_version = #{securityVersion}
+            WHERE user_id = #{userId}
+            """)
+    int updateManagedUser(@Param("userId") String userId, @Param("username") String username,
+                          @Param("passwordHash") String passwordHash,
+                          @Param("securityVersion") long securityVersion);
+
+    @Update("""
+            UPDATE sys_user SET status = #{status}, security_version = #{securityVersion}
+            WHERE user_id = #{userId}
+            """)
+    int updateManagedEnabled(@Param("userId") String userId, @Param("status") String status,
+                             @Param("securityVersion") long securityVersion);
+
+    @Update("""
+            UPDATE sys_user SET security_version = #{securityVersion}
+            WHERE user_id = #{userId}
+            """)
+    int updateManagedSecurityVersion(@Param("userId") String userId,
+                                     @Param("securityVersion") long securityVersion);
 }

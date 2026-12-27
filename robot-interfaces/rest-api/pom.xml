@@ -12,6 +12,11 @@
     <dependencies>
         <dependency>
             <groupId>com.robot.inspect</groupId>
+            <artifactId>telemetry-application</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.robot.inspect</groupId>
             <artifactId>device-application</artifactId>
         </dependency>
         <dependency>
@@ -21,6 +26,18 @@
         <dependency>
             <groupId>com.robot.inspect</groupId>
             <artifactId>user-application</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.robot.inspect</groupId>
+            <artifactId>alarm-application</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.robot.inspect</groupId>
+            <artifactId>patrol-application</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.robot.inspect</groupId>
+            <artifactId>command-application</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

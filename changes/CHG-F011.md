@@ -1,12 +1,12 @@
 # CHG-F011 多机器人模拟器与真实 MQTT 故障注入
 
-主规格 [F011-simulator.md](../specs/F011-simulator.md)（拟建）。基线 新建。当前阶段 开发中（仅 T01/T02 心跳切片）。优先级 P0。负责 Agent E（开发 Agent 1）。
+主规格 `specs/F011-simulator.md`（拟建）。基线 新建。当前阶段 开发中（心跳与凭证切片通过；指令/遥测切片未完成）。优先级 P0。负责 Agent E（开发 Agent 1）。
 
 ## 变更范围
 
 - 原因与目标：Phase 1 与 [F002](CHG-F002.md) 并行，提供可重复执行的双格式、多设备真实接入样本，后续复用于指令、遥测与告警联验。未发现 F011 主规格、既有变更、代码或测试。以下仅新增规则，无修改或删除，不自动生效。
 - R-01 新增独立运行：`robot-simulator` 为独立 Java 应用，至少两台机器人可同时运行，各自持有身份、协议、连接、序号、位置、电量及执行上下文。停一台不影响另一台。禁止直连业务 Service、Mapper、数据库、Redis 或 RabbitMQ，禁止本地回调模拟 MQTT。
-- R-02 新增凭证交接：操作者将 [F001](CHG-F001.md) 注册或轮换成功时一次性返回的设备凭证安全注入对应实例；不查询找回，不携带管理员 JWT、平台 MQTT 或 EMQX 管理凭证。`username = clientId = deviceId`，真实 MQTT 3.1.1 + TLS 校验链及主机名，无匿名或明文降级。配置样例、命令行、运行日志、报告均不含密钥。
+- R-02 新增凭证交接：操作者将 [F001](../archive/CHG-F001.md) 注册或轮换成功时一次性返回的设备凭证安全注入对应实例；不查询找回，不携带管理员 JWT、平台 MQTT 或 EMQX 管理凭证。`username = clientId = deviceId`，真实 MQTT 3.1.1 + TLS 校验链及主机名，无匿名或明文降级。配置样例、命令行、运行日志、报告均不含密钥。
 - R-03 新增双格式收发：两种厂商格式均走同一真实 EMQX，按 [消息模型 §1–3](../docs/message-model.md) 仅订阅自己的 `robot/{deviceId}/command`，上行仅发布同一前缀下的 `heartbeat`、`telemetry`、`status`、`event`、`command/ack`、`command/result`。心跳 QoS 0 或 1，其余均 QoS 1。正常上报带唯一消息标识、设备单调序号、UTC 毫秒时间及契约要求的追踪、版本信息。
 - R-04 新增模拟行为：周期心跳、运行状态、位置、电量、检测数据和设备事件；导航与采集在模拟器端执行。收到真实下行后校验目标、格式、时效并按 `commandId` 去重；仅接受后回应用 ACK，再上报执行状态、移动、点位采集及真实模拟执行结果。过期不执行，重复不重复移动采集；不生成 Broker PUBACK 证据、不直接写任务状态。
 - R-05 新增可控故障：建议最小集为停心跳但保持遥测、断连重连、重复与乱序、丢弃或延迟应用 ACK、执行失败、异常指标及恢复。按设备选择和复位，默认关闭；记录触发、实际收发及恢复时间。负向身份与越权用隔离测试客户端真实试探，不能由模拟器本地拦截后宣称 Broker 拒绝。
@@ -30,7 +30,7 @@
 | AC-10 | 在指定点位触发执行失败；另将检测指标由正常调至异常并恢复，复位后重新运行正常场景 | 真实结果 Topic 可见对应失败而非成功；遥测按正常、异常、恢复顺序到达，值和单位可核；复位不污染其他设备或后续场景 | G4-04 温度故障部分通过。目标设备发送 20 C、75 C、20 C、75 C，真实告警触发、恢复、复发，对照设备在线且无告警。指定点位执行失败未在本轮验证。 |
 | AC-11 | 缺凭证、未知协议、重复设备 ID 分别启动；正常场景重复运行并退出，核查输出与连接清单 | 错误配置显式拒绝，不顶替合法设备、不回显秘密；同一场景可按步骤复跑，退出无残留会话活动或后台发布 | 错误配置与登录失败清理通过；独立 JAR 两次启动后序号递增，未观察到设备密钥输出；正式 F001 凭证交接未验证 |
 
-对照 [M1 集成计划](../docs/progress.md)：M1-01 由 B/F 提供前置身份与注册，E 只领设备凭证；M1-02 → AC-01、AC-02；M1-03 → AC-03 至 AC-05 的心跳与状态部分；M1-04 → AC-06 的真实会话。M1-05 由 A/B 在管理调用和平台提交边界注入，E 只提供恢复前后真实连接与发布探针，不模拟管理结果。
+对照 [M1 集成计划](../archive/progress-history.md)：M1-01 由 B/F 提供前置身份与注册，E 只领设备凭证；M1-02 → AC-01、AC-02；M1-03 → AC-03 至 AC-05 的心跳与状态部分；M1-04 → AC-06 的真实会话。M1-05 由 A/B 在管理调用和平台提交边界注入，E 只提供恢复前后真实连接与发布探针，不模拟管理结果。
 
 ## 设计（Plan，按需填写）
 
@@ -50,28 +50,12 @@
 - [ ] T04 实现指令校验、去重恢复、导航与采集 → 文件：`robot-simulator/src/` ｜ 依赖：T02、C/A 指令和点位样例、恢复方案 ｜ 覆盖：AC-03、AC-07、AC-08 ｜ 先写失败测试：`CommandReplayIT`、`PatrolExecutionIT`
 - [ ] T05 注入应用 ACK、执行与指标异常并复跑对照 → 文件：`robot-simulator/src/`、`robot-simulator/README.md` ｜ 依赖：T03、T04、Q2、D 指标契约 ｜ 覆盖：AC-09、AC-10、AC-11 ｜ 先写失败测试：`AckFaultIT`、`SensorFaultRecoveryIT`
 
-## 2026-12-21 心跳阶段交接
+## 当前交接
 
-- [x] T01a 多设备配置、独立受限凭证文件、单机停启、失败清理。修改 SimulatorConfig、SequenceStore、MqttSession、SimulatorRunner 和 SimulatorLifecycleTest。
-- [x] T02a 心跳编码使用 HeartbeatProtocol 枚举映射两套固定字段，真实 TLS 收发用 DualProtocolMqttIT。无共享网关解析器，其他消息仍在 T02。每设备独立连接、文件锁和序号，写临时文件并强制刷盘、原子替换，再发送。网络错误关闭该台，自动重连留 T03。
-- 开发 1 首轮单测与联测因缺实现失败，后补实现。主 Agent 核对交接代码，用 Java 21 执行 mvn clean verify，6 项模拟器单测通过。原模拟器 JAR 缺启动清单，已配置 Spring Boot Maven 插件打包独立入口，未引入运行时 Spring 容器。
-- python3 -B deploy/tests/simulator_acceptance.py 使用隔离 EMQX 5.8.8 动态测试账号，3 项真实 MQTT 集成测试通过。观察者分别检查两种心跳，单设备停启，第二台登录失败后重新启动，错误信任根与主机名拒绝。再启动两次 JAR，四条首帧 ID 均不同，各设备重启后的序号递增。脚本清理临时账号、授权及凭证文件。
-- 下一步与 F002 验证登记身份和解码结果，再接入 F001 注册、T03 故障注入和 T04/T05 指令与遥测。未合并主规格。
-
-2026-12-21 主 Agent 交接：T02 心跳交叉部分已通过，详见 docs/progress.md 的 G1-03 记录。其余范围保持待验。
-
-### G1-06 单 Agent 设计与实施（2026-12-22）
-
-沿用 Q1。F011 在原 MQTT 会话切换遥测、重放原帧，F002 校验主题和类型，接入时间随消息传递。状态消费者按设备串行，按消息 ID 去重并比较序号和事件时间。F001 查询使用心跳接收时间计算绝对截止点，无心跳离线。模式选型沿用双协议适配器，时间比较使用纯值对象。跨模块仅扩展上行与状态读接口，保留旧心跳入口、注册和权限规则。先测边界、乱序和协议，再联验存储与消息。
-
-- G1-06 T03 部分实现。HeartbeatProtocol、MqttSession、SimulatorRunner 增加 telemetryOnly 和 replayHeartbeat，沿用原会话和持久序号。HeartbeatFaultTest 验证 A/B 遥测编码，AC-04/05/06 真实中断、重投、重连未验证。命令见 docs/progress.md 末尾。
-
-### G1-06 续接设计（2026-12-22）
-
-仅心跳和电量遥测。正式档案通过受控 RabbitMQ 内部请求返回协议和有效凭证代次，网关不读他域表；复用策略注册表，TLS 独立身份，收到即取 UTC 毫秒。统一消息附带接收时间和代次，持久队列确认路由和发布后才完成 QoS1 接收。平台单写，失败有限退避重试后死信。V6 增加设备消息去重与电量水位，保留 V1–V5；回退先停接入并保留表。事务提交后按水位版本更新 Redis，超时不续命，档案按同一截止点过滤。默认关闭接入，显式启用，不更改外部认证、角色或 REST 路径。先运行正式注册双协议失败用例，再接线并独立复跑 M1。已加载 java-spring-patterns、distributed-microservice-architect。
-
-### 2026-12-23 G1-06 交接（本目标通过）
-
-HeartbeatProtocol、MqttSession、SimulatorRunner、HeartbeatFaultTest、deploy/tests/HeartbeatScenario.java 和 heartbeat_acceptance.py。T03 的本批范围完成。AC-07 及以后未纳入本轮。
-
-单 Agent 开发后停写，同一执行者在新环境独立运行 `mvn -B -ntp -o clean verify`（107 项全过）、`python3 -B deploy/tests/device_acceptance.py -v` 和 `python3 -B deploy/tests/heartbeat_acceptance.py -v`（各 1 项通过）。命令、失败反例和证据见 deploy/README.md G1-06、docs/progress.md 同日交接。仅 M1 结论，不归档、不合并、不继续开发。
+- 状态：开发中（T03 心跳与故障部分通过；指令/遥测/告警切片未完成），未合并主规格；主规格 `specs/F011-simulator.md` 仍拟建。
+- 验收分布：AC-01、02、04、05、06 通过；AC-03 上行部分通过（下行复用 Phase 3 双格式证据）；AC-10 温度故障部分通过；AC-07、08、09 未验证；AC-11 错误配置清理与 JAR 重启序号通过，正式 F001 凭证交接未验证。
+- 关键里程碑与失败记录（完整见 [progress-history.md](../archive/progress-history.md)）：
+  - 2026-12-21 心跳阶段：T01a/T02a 落多设备受限凭证文件、`HeartbeatProtocol` 双格式、每设备独立连接/文件锁/序号（临时文件+强刷盘+原子替换）；修复模拟器 JAR 缺启动清单（Spring Boot Maven 插件打包独立入口，未引入运行时 Spring 容器）；`simulator_acceptance.py` 3 项真实 MQTT 通过（隔离 EMQX 5.8.8 动态账号，结束后清理临时账号、授权与凭证）；两次 JAR 启动首帧 ID 不同、序号递增。首轮红灯为无实现编译失败，后 6 项模拟器单测通过。
+  - 2026-12-22/23 G1-06：`telemetryOnly`/`replayHeartbeat` 沿用原会话与持久序号；`HeartbeatFaultTest` 覆盖 A/B 遥测编码；全量 107 项通过，`device_acceptance.py`、`heartbeat_acceptance.py` 各 1 项通过；AC-07 及以后未纳入本轮。
+- 未完成：T04 指令校验、去重恢复与导航/采集（AC-07、AC-08）；T05 应用 ACK 与指标故障注入（AC-09 与 AC-10 指定点位失败）；T02 其余报文与可信档案联接、指标容量；Feature 验收与合并决策。
+- 下一步：补指令/遥测切片后完成 Feature 验收；联验脚本 `deploy/tests/simulator_acceptance.py`（网关相关加 `--gateway`）、`heartbeat_acceptance.py`，说明见 `deploy/README.md`。

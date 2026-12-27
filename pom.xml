@@ -14,6 +14,7 @@
     <packaging>pom</packaging>
     <properties>
         <java.version>21</java.version>
+        <archunit.version>1.4.1</archunit.version>
     </properties>
     <modules>
         <module>robot-common/common-core</module>
@@ -21,13 +22,22 @@
         <module>robot-common/common-mq</module>
         <module>robot-common/common-security</module>
         <module>robot-application/user-application</module>
+        <module>robot-application/alarm-application</module>
+        <module>robot-application/patrol-application</module>
+        <module>robot-application/command-application</module>
         <module>robot-infrastructure/infrastructure-mysql</module>
+        <module>robot-infrastructure/infrastructure-redis</module>
         <module>robot-interfaces/rest-api</module>
+        <module>robot-interfaces/websocket-api</module>
         <module>robot-platform</module>
         <module>robot-gateway</module>
         <module>robot-simulator</module>
         <module>robot-application/device-application</module>
         <module>robot-infrastructure/infrastructure-mqtt</module>
+        <module>robot-architecture</module>
+        <module>robot-application/telemetry-application</module>
+        <module>robot-infrastructure/infrastructure-telemetry</module>
+        <module>robot-interfaces/uplink-api</module>
     </modules>
     <dependencyManagement>
         <dependencies>
@@ -78,12 +88,37 @@
             </dependency>
             <dependency>
                 <groupId>com.robot.inspect</groupId>
+                <artifactId>alarm-application</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.robot.inspect</groupId>
+                <artifactId>patrol-application</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.robot.inspect</groupId>
+                <artifactId>command-application</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.robot.inspect</groupId>
                 <artifactId>infrastructure-mysql</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.robot.inspect</groupId>
+                <artifactId>infrastructure-redis</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.robot.inspect</groupId>
                 <artifactId>rest-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.robot.inspect</groupId>
+                <artifactId>websocket-api</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

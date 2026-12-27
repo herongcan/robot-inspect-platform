@@ -1,7 +1,6 @@
 package com.robot.inspect.device;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,19 +25,20 @@ public class DeviceStatus {
         Optional<State> get(String id);
         void put(String id, State state, long deadline);
     }
+
     private record Gate(int generation, long revision, String running, boolean active) {}
 
-    private final JdbcTemplate jdbc;
+    private final DeviceStatusRepository repository;
     private final Optional<Cache> cache;
     private final Clock clock;
     private final Duration timeout;
 
-    public DeviceStatus(JdbcTemplate jdbc, Optional<Cache> cache, Clock clock,
+    public DeviceStatus(DeviceStatusRepository repository, Optional<Cache> cache, Clock clock,
                         @Value("${robot.heartbeat.timeout-seconds:30}") long seconds) {
         if (seconds <= 0) {
             throw new IllegalArgumentException("Heartbeat timeout must be positive");
         }
-        this.jdbc = jdbc;
+        this.repository = repository;
         this.cache = cache;
         this.clock = clock;
         this.timeout = Duration.ofSeconds(seconds);
@@ -47,22 +47,17 @@ public class DeviceStatus {
     public record Registration(String protocolType, int credentialVersion) {}
 
     public Optional<Registration> registration(String id) {
-        return jdbc.query("""
-                SELECT protocol_type,credential_version FROM robot_device WHERE device_id=? AND enabled
-                AND credential_status='ACTIVE' AND pending_operation_id IS NULL AND protocol_version='1.0'
-                """, (row, index) -> new Registration(row.getString(1), row.getInt(2)), id).stream().findFirst();
+        return repository.findRegistration(id).map(row ->
+                new Registration(row.protocolType(), row.credentialVersion()));
     }
 
     public View read(String id) {
         if (!id.matches("rb-[0-9a-f]{32}")) {
             throw new IllegalArgumentException("Invalid device ID");
         }
-        Gate gate = jdbc.query("""
-                SELECT credential_version,status_revision,running_status,
-                       enabled AND credential_status='ACTIVE' AND pending_operation_id IS NULL
-                FROM robot_device WHERE device_id=?
-                """, (row, index) -> new Gate(row.getInt(1), row.getLong(2), row.getString(3), row.getBoolean(4)),
-                id).stream().findFirst().orElseThrow(DeviceModels.Missing::new);
+        Gate gate = repository.findGate(id).map(row ->
+                new Gate(row.generation(), row.revision(), row.runningStatus(), row.active()))
+                .orElseThrow(DeviceModels.Missing::new);
         if (!gate.active()) {
             return new View(id, "OFFLINE", gate.running());
         }
@@ -76,37 +71,13 @@ public class DeviceStatus {
     }
 
     public State refresh(String id) {
-        State state = jdbc.query("""
-                SELECT device.credential_version,device.status_revision,heartbeat.heartbeat_sequence,
-                       heartbeat.received_ms,IF(device.telemetry_generation=device.credential_version,
-                       device.battery_level,NULL)
-                FROM robot_device device LEFT JOIN device_heartbeat heartbeat
-                  ON heartbeat.device_id=device.device_id AND heartbeat.credential_version=device.credential_version
-                WHERE device.device_id=? AND device.enabled AND device.credential_status='ACTIVE'
-                """, (row, index) -> new State(row.getInt(1), row.getLong(2), row.getLong(3), row.getLong(4),
-                row.getObject(5, Integer.class)), id).stream().findFirst().orElse(new State(0, 0, 0, 0, null));
+        State state = repository.loadState(id).map(row ->
+                new State(row.generation(), row.revision(), row.sequence(), row.receivedMillis(), row.battery()))
+                .orElse(new State(0, 0, 0, 0, null));
         if (state.received() > 0) {
             cache.ifPresent(adapter -> adapter.put(id, state, state.received() + timeout.toMillis()));
         }
         return state;
-    }
-
-    private boolean reserve(String id, int generation, String messageId, long receivedMillis) {
-        var active = jdbc.query("""
-                SELECT device_id FROM robot_device WHERE device_id=? AND enabled=TRUE
-                AND credential_status='ACTIVE' AND credential_version=? AND pending_operation_id IS NULL
-                AND COALESCE(credential_rotated_at,credential_created_at)<=? FOR UPDATE
-                """, (row, index) -> row.getString(1), id, generation,
-                java.sql.Timestamp.from(Instant.ofEpochMilli(receivedMillis)));
-        if (!active.contains(id)) {
-            return false;
-        }
-        try {
-            jdbc.update("INSERT INTO device_uplink_receipt(device_id,message_id) VALUES (?,?)", id, messageId);
-        } catch (org.springframework.dao.DuplicateKeyException duplicate) {
-            return false;
-        }
-        return true;
     }
 
     @Transactional
@@ -115,21 +86,8 @@ public class DeviceStatus {
         if (sequence <= 0 || eventMillis <= 0 || battery < 0 || battery > 100) {
             throw new IllegalArgumentException("Invalid telemetry");
         }
-        return reserve(id, generation, messageId, receivedMillis) && jdbc.update("""
-                UPDATE robot_device SET telemetry_generation=?,telemetry_sequence=?,telemetry_event_ms=?,
-                    battery_level=?,status_revision=status_revision+1
-                WHERE device_id=? AND (telemetry_generation IS NULL OR telemetry_generation<>?
-                    OR (telemetry_sequence<? AND telemetry_event_ms<=?))
-                """, generation, sequence, eventMillis, battery, id, generation, sequence, eventMillis) == 1;
-    }
-
-    private Optional<Snapshot> load(String id) {
-        return jdbc.query("""
-                SELECT credential_version,message_id,heartbeat_sequence,event_ms,received_ms
-                FROM device_heartbeat WHERE device_id=?
-                """, (row, index) -> new Snapshot(row.getInt(1), new HeartbeatWatermark(
-                row.getString(2), row.getLong(3), row.getLong(4), Instant.ofEpochMilli(row.getLong(5)))), id)
-                .stream().findFirst();
+        return repository.reserveReceipt(id, generation, messageId, receivedMillis)
+                && repository.updateTelemetry(id, generation, sequence, eventMillis, battery);
     }
 
     @Transactional
@@ -139,24 +97,20 @@ public class DeviceStatus {
                 || sequence <= 0 || eventMillis <= 0 || receivedMillis <= 0 || receivedMillis > clock.millis()) {
             throw new IllegalArgumentException("Invalid heartbeat metadata");
         }
-        if (!reserve(id, generation, messageId, receivedMillis)) {
+        if (!repository.reserveReceipt(id, generation, messageId, receivedMillis)) {
             return false;
         }
         var next = new HeartbeatWatermark(messageId, sequence, eventMillis, Instant.ofEpochMilli(receivedMillis));
-        var prior = load(id);
+        var prior = repository.loadHeartbeat(id).map(row -> new Snapshot(row.generation(),
+                new HeartbeatWatermark(row.messageId(), row.sequence(), row.eventMillis(),
+                        Instant.ofEpochMilli(row.receivedMillis()))));
         if (prior.isPresent() && prior.get().generation() == generation && !prior.get().heartbeat().accepts(next)) {
             return false;
         }
-        jdbc.update("UPDATE robot_device SET status_revision=status_revision+1 WHERE device_id=?", id);
+        repository.incrementRevision(id);
         if (prior.isEmpty()) {
-            return jdbc.update("""
-                    INSERT INTO device_heartbeat(device_id,credential_version,message_id,heartbeat_sequence,event_ms,received_ms)
-                    VALUES (?,?,?,?,?,?)
-                    """, id, generation, messageId, sequence, eventMillis, receivedMillis) == 1;
+            return repository.insertHeartbeat(id, generation, messageId, sequence, eventMillis, receivedMillis);
         }
-        return jdbc.update("""
-                UPDATE device_heartbeat SET credential_version=?,message_id=?,heartbeat_sequence=?,
-                event_ms=?,received_ms=?,version=version+1 WHERE device_id=?
-                """, generation, messageId, sequence, eventMillis, receivedMillis, id) == 1;
+        return repository.updateHeartbeat(id, generation, messageId, sequence, eventMillis, receivedMillis);
     }
 }

@@ -2,7 +2,7 @@ package com.robot.inspect.platform;
 
 import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
-import static com.robot.inspect.platform.AlarmEngine.Operator.*;
+import static com.robot.inspect.alarm.application.AlarmEngine.Operator.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class AlarmOperatorTest {

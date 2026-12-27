@@ -25,16 +25,16 @@
 | AC-01 | 空库执行角色迁移与管理员初始化，分别不供口令、提供外部口令、再次初始化 | 三角色唯一；无默认账号口令可用；成功后仅 BCrypt 哈希，重跑不重复建号、绑角或覆盖口令 | 真实 MySQL 8 通过。V1–V3 空库三角色、无默认用户；环境初始化只创建一个管理员、绑定及成功审计，重启不覆盖哈希。 |
 | AC-02 | 已启用用户正确登录并带令牌查本人；另试未知账号、错密、停用账号和设备密钥 | 成功仅签发用户访问令牌，最后登录时间更新，本人身份和角色正确；失败统一拒绝、不发令牌、不改成功时间（R-02 建议） | HTTP 登录与本人查询通过。三角色登录、最后登录时间、未知账号、错密及停用登录均实测；F001 实际设备凭证联验未执行。 |
 | AC-03 | 匿名访问登录、健康检查及受保护接口；传缺失、损坏、签名无效或到期令牌 | 仅两个豁免入口无需 JWT；受保护请求 401，统一错误体含 traceId，不返回堆栈，不执行目标业务 | HTTP 健康检查、登录及受保护端点实测；缺失、畸形、签名不符及有效签发但已过期令牌均返回 401，拒绝响应含 traceId。 |
-| AC-04 | ADMIN 创建多角色用户、分页、编辑、启停和分配角色；重复用户名、未知角色、未知用户 | 合法写入与角色关联一致，查询不含密码或哈希；依次 409、400、404，无残留关联或部分写入 | 单测通过：未知角色拒绝；用户接口与事务未验证 |
-| AC-05 | OPERATOR 和 VIEWER 分别请求全部用户操作（含分页）、设备管理写及配置写 | 均 403；不查目标是否存在、不改业务库、不调 EMQX；ADMIN 正向用例进入业务校验 | 真实 HTTP 确认 OPERATOR、VIEWER 即使伪造 X-Role 仍不能读管理员指标。完整管理写接口未验证。 |
+| AC-04 | ADMIN 创建多角色用户、分页、编辑、启停和分配角色；重复用户名、未知角色、未知用户 | 合法写入与角色关联一致，查询不含密码或哈希；依次 409、400、404，无残留关联或部分写入 | 通过。真实 MySQL/HTTP 覆盖增改查、启停、角色替换、分页、重复用户名 409、非法角色 400、未知用户 404。 |
+| AC-05 | OPERATOR 和 VIEWER 分别请求全部用户操作（含分页）、设备管理写及配置写 | 均 403；不查目标是否存在、不改业务库、不调 EMQX；ADMIN 正向用例进入业务校验 | G5-01 用户路由通过。OPERATOR/VIEWER 并集对六个管理入口均 403，前序域证据沿用；全接口复验留 G5-04。 |
 | AC-06 | 三角色分别查设备、地图、点位、路线、计划、任务、指令、遥测、告警、规则及巡检记录；执行任务创建/控制、计划触发、手动指令、告警四操作 | 读均通过授权；列举的业务操作仅 ADMIN、OPERATOR 可进入业务校验，VIEWER 403；非法业务流转仍拒绝 | 三角色本人查询通过；ADMIN 指标 200，OPERATOR、VIEWER 为 403。业务路由矩阵待 G5-04。 |
-| AC-07 | VIEWER + OPERATOR 用户尝试手动指令、用户管理；加入 ADMIN 后重新登录；另传伪造角色头 | 权限为并集：先允许指令、拒绝用户管理，加入 ADMIN 后可管理；请求头不能提权 | 单测通过：角色并集且 JWT 自报角色无效；HTTP 伪造角色头未验证 |
-| AC-08 | 持有效令牌时依次停用、启用、降权、改密；模拟用户状态读取故障 | 按 U1 旧令牌不复活，撤权后 401；新令牌越权 403；故障不放行且不误报成功 | 真实库停用时拒绝登录和旧令牌；重新启用并递增安全版本后旧令牌仍为 401。降权、改密有规则测试，管理接口并发待验。 |
+| AC-07 | VIEWER + OPERATOR 用户尝试手动指令、用户管理；加入 ADMIN 后重新登录；另传伪造角色头 | 权限为并集：先允许指令、拒绝用户管理，加入 ADMIN 后可管理；请求头不能提权 | 通过本批并集反例：VIEWER+OPERATOR 进入指令参数校验且管理路由拒绝，降为 VIEWER 后新令牌指令 403。伪造角色沿用前序证据。 |
+| AC-08 | 持有效令牌时依次停用、启用、降权、改密；模拟用户状态读取故障 | 按 U1 旧令牌不复活，撤权后 401；新令牌越权 403；故障不放行且不误报成功 | 通过已实现管理路径。降权、停用再启用、改密均令旧令牌 401；重复设置相同角色不撤销仍有效令牌。 |
 | AC-09 | 按 Q7 提交 7/8 码点及 72/73 UTF-8 字节密码，用可控时钟检查到期前和到期时刻 | 过短或超限密码 400、满足条件可创建；签发后 2h 到期即 401，不签发刷新令牌 | 单测通过：Unicode 7/8 码点、UTF-8 72/73 字节及到期等号；HTTP未验证 |
-| AC-10 | 两管理员并发撤销最后可用管理权，重复提交同一角色集合，注入关联写入失败 | 按 U3 至少一名启用 ADMIN 保留；冲突 409，重复不增关联，失败回滚用户和角色变更 | 单测通过：禁止最后管理员降权或停用、重复变更不增版本；DB 并发与回滚未验证 |
+| AC-10 | 两管理员并发撤销最后可用管理权，重复提交同一角色集合，注入关联写入失败 | 按 U3 至少一名启用 ADMIN 保留；冲突 409，重复不增关联，失败回滚用户和角色变更 | 通过。隔离 MySQL 并发自降权一个 200、一个 409，仅余一位启用 ADMIN。注入角色关联及审计写入故障，原关联与仍有效令牌保留。 |
 | AC-11 | M1-01：匿名、VIEWER、OPERATOR、ADMIN 依次注册；再编辑、启停、轮换和吊销；对照查询、审计、日志与平台库 | 前三者分别 401/403/403 且无设备副作用；仅 ADMIN 注册/轮换成功时一次性交付密钥；拒绝和成功可追溯，任何持久记录均无设备密钥 | 未验证 |
 | AC-12 | M1-05：代理写前失败、远端已变更但本地未提交、管理超时及重启补偿 | 按 U2 关联原操作、操作者、设备与 traceId，分别可见失败、待核实、补偿及最终结果；无虚假成功、无密钥或令牌泄漏 | 未验证 |
-| AC-13 | 登录、用户写、设备管理前后及鉴权拒绝时分别注入审计落库故障 | 按 U2 登录不发令牌，本地变更不半提交，未记意图不调用代理；已发生远端副作用交 F001 对账；拒绝仍拒绝且有脱敏告警 | 临时库移走审计表，初始化失败且用户、角色绑定均为零；登录 500 无令牌、登录时间与版本均回滚，拒绝仍为 401。恢复审计后登录成功。设备及其他业务写待验证。 |
+| AC-13 | 登录、用户写、设备管理前后及鉴权拒绝时分别注入审计落库故障 | 按 U2 登录不发令牌，本地变更不半提交，未记意图不调用代理；已发生远端副作用交 F001 对账；拒绝仍拒绝且有脱敏告警 | 登录与拒绝沿用 G1-04。G5-01 真实注入审计落库失败，用户写返回 500 并整体回滚；业务失败、成功及拒绝留脱敏审计，设备部分沿用 F001 证据。 |
 
 ## 设计（Plan，按需填写）
 
@@ -50,22 +50,19 @@
 
 ## 实现计划（Tasks）
 
+G5-01 复用 V1–V3 表和 JWT 安全版本。所有用户写入按 ADMIN 角色行串行，事务中复核操作者，再锁定目标并校验最低管理员数量。角色整体替换；改用户名不撤权，改密、启停或角色实际变化递增版本。成功审计和业务同事务；接口支持既有路径与分页，不提前验收 G5-04。
+
 - [ ] T01 建立用户仓储、固定角色及安全初始化 → 文件：`robot-infrastructure/`（用户持久化，目录待主确认） ｜ 依赖：主 Agent 分配文件、V1/V2、U3 ｜ 覆盖：AC-01、AC-04 ｜ 先写失败测试：`bootstrapNeverCreatesDefaultPassword`
 - [ ] T02 定义审计结果、事务边界与失败处理 → 文件：`robot-common/common-security/`（获授权后）、`robot-infrastructure/`（审计适配） ｜ 依赖：U2/U4、主 Agent 批准迁移及单写者 ｜ 覆盖：AC-11、AC-12、AC-13 ｜ 先写失败测试：`auditFailureCannotGrantAccess`
 - [ ] T03 登录、本人、JWT 校验及统一拒绝 → 文件：`robot-common/common-security/`（获授权后）、`robot-interfaces/rest-api/`（认证） ｜ 依赖：T01、T02、Q7、U1 ｜ 覆盖：AC-02、AC-03、AC-08、AC-09、AC-13 ｜ 先写失败测试：`expiredTokenRejectedAtBoundary`
-- [ ] T04 实现用户管理、撤权与并发保护 → 文件：`robot-interfaces/rest-api/`（用户接口）、`robot-application/`（用户应用，待定） ｜ 依赖：T03、U3 ｜ 覆盖：AC-04、AC-05、AC-07、AC-08、AC-10、AC-13 ｜ 先写失败测试：`concurrentDemotionsPreserveLastAdmin`
+- [x] T04 实现用户管理、撤权与并发保护 → 文件：`robot-platform/`（接口与事务）、`robot-interfaces/rest-api/`（权限） ｜ 依赖：T03、U3 ｜ 覆盖：AC-04、AC-05、AC-07、AC-08、AC-10、AC-13 ｜ 真实反例：`user_management_acceptance.py`。
 - [ ] T05 联验设备管理授权与审计补偿 → 文件：`robot-interfaces/rest-api/src/test/`（安全用例） ｜ 依赖：T03、F001/F002、M1 故障开关 ｜ 覆盖：AC-05、AC-11、AC-12、AC-13 ｜ 先写失败测试：`remoteWriteWithoutLocalCommitIsNotSuccess`
 - [ ] T06 Phase 5 全路由权限矩阵回归 → 文件：`robot-interfaces/rest-api/src/test/`（权限矩阵） ｜ 依赖：T04、T05、各域 P0 接口及 F009 ｜ 覆盖：AC-03、AC-05、AC-06、AC-07、AC-08 ｜ 先写失败测试：`operatorMayCommandButCannotRotate`
 
-### 首批交接：公共安全规则
+## 当前交接
 
-- [x] T01a / T04a `robot-common/common-security/src/` 下 `PasswordPolicy`、`Role`、`Permission`、`UserSecurity` 及 `SecurityRulesTest` → AC-01、02、04 至 10。`QUERY` 仅限业务查询，用户查询仍需 `MANAGE_USERS`。变更时传入事务内变更前启用 ADMIN 总数（含本人）。
-- [x] T03a 同目录 `UserSecurityQuery`、`JwtAccessTokens`、`JwtAccessTokensTest` → AC-02、03、07 至 09。以外部随机密钥（至少 32 字节）、非空 issuer/audience、Clock、查询端口构造；只接受 HS256。`issue(userId, authenticatedVersion)` 须传验密时读取的版本，`verify(token)` 返回实时安全快照。认证失败抛 `SecurityException`，查询不可用抛脱敏 `IllegalStateException`，均不放行。
-- 涉及文件：上述 8 个 Java 文件及 `changes/CHG-F012.md`。Java 21，Spring Boot 3.5.16 管理 `spring-security-crypto` 6.5.11、JUnit 5.12.2；JJWT 0.12.6（`jjwt-api` 编译，`jjwt-impl`、`jjwt-jackson` 运行时）。使用同版隔离 POM，无新增工程依赖。
-- 命令与证据：`pwd`、`ls`、`rg`、`cat`、`javap` 核对规范与基线，`cp -n` 复制 CHG 和隔离 POM，`apply_patch` 先写测试。`mvn -o -f work/dev2/check/robot-common/common-security/pom.xml test` 首次因缺类编译失败，初版 19 项中 4 项解析器配置错误，改限定算法的密钥选择器后 21 项通过；新增 `expiredTokenRejectedAtBoundary` 与 `tokenExpiringDuringLookupIsNotReturnedAsAuthenticated` 后 24 项中 2 项失败（`red-lookup.log`）。查询前后均校验到期等号后，同 POM `clean verify` 24 项通过，0 失败、错误或跳过（`green.log`）。主 Agent 另报告集成后 26 项通过，非本窗口独立全量验收。
-### G1-04 · 2026-12-21 主 Agent 独立验收通过
-
-- [x] T01b V3、UserMapper、MySqlUserRepository、UserModule 装配、环境初始化。首次真实启动漏装配导致预期 1 人、实际 0 人，补齐后验证通过。
-- [x] T02a SecurityAudit 及用户初始化、登录和拒绝审计，事务内写成功结果，失败记录独立处理。日志与响应不泄漏验收口令、哈希、密钥或已签发令牌。失败注入只使用临时 MySQL，预期初始化进程报错后检查无半提交。
-- [x] T03b UserAuthService、AuthController、BearerAuthenticationFilter、UserWebConfiguration 和平台入口。仅公开 GET 健康和 POST 登录；三角色可 GET 本人，管理员可 GET 指标。无 Cookie 会话，其他路由默认拒绝。启动前从外部注入独立签名密钥，使用步骤见 deploy/README.md。
-- 开发 2 的持久化、服务与过滤链失败测试已保留。主 Agent 集成后执行 mvn -B -ntp -o clean verify，64 项全过；python3 -B deploy/tests/test_foundation.py 三项通过；python3 -B deploy/tests/auth_acceptance.py -v 真实 MySQL 及 HTTP 通过。过期样本由 ExpiredToken.java 用同一签发组件及偏移时钟生成。角色样本、停用及版本变更直接在一次性测试库准备。未执行完整用户管理和设备业务，F012 保持开发中。
+- 状态：开发中（G1-04 登录/初始化与 G5-01 用户管理部分 AC 通过）；主规格 `specs/F012-auth-rbac.md` 仍拟建，未合并。
+- 已完成：公共安全骨架（`PasswordPolicy`、`Role`、`Permission`、`UserSecurity`、`UserSecurityQuery`、`JwtAccessTokens` 及测试；外部随机密钥 ≥32 字节、非空 issuer/audience、仅 HS256）；V3 安全版本与 `sys_audit_log`、`SecurityAudit`、用户初始化与登录/拒绝审计；`UserAuthService`、`AuthController`、`BearerAuthenticationFilter`、`UserWebConfiguration`（仅公开 GET 健康与 POST 登录；三角色 GET 本人、ADMIN GET 指标；无 Cookie 会话）；G5-01 用户管理、并发最后管理员保护与真实并发反例（`user_management_acceptance.py`）。
+- 关键失败记录：安全规则测试初版 19 项中 4 项解析器配置错误，修正后 21 项通过；补令牌到期等号用例后 24 项中 2 项失败（`red-lookup.log`），修复后 24 项通过（主 Agent 集成后 26 项）；G1-04 首次真实启动漏装配导致“预期 1 名管理员、实际 0 名”，补齐后通过；审计落库故障注入返回 500 并整体回滚；`ExpiredToken.java` 用同一签发组件与偏移时钟生成过期样本。
+- 未完成/未验证：AC-06 业务路由矩阵待 G5-04；AC-09 的 HTTP 到期边界未验证（仅单测）；AC-11、AC-12 未验证；T02 审计结果与事务边界部分项、T05 设备授权与审计补偿、T06 Phase 5 全路由矩阵。
+- 下一步：G5-04 F012 全接口复验，按 API 矩阵核对三角色、匿名、令牌失效、组合角色与审计，再决定合并主规格。

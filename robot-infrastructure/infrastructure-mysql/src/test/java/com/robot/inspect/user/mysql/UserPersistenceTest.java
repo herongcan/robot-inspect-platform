@@ -46,7 +46,10 @@ class UserPersistenceTest {
         assertFalse(migration.contains("password"));
         var configuration = new MybatisConfiguration();
         configuration.addMapper(UserMapper.class);
-        for (String method : List.of("insert", "lockAdminRole", "findProfile", "recordLogin", "appendAudit")) {
+        for (String method : List.of("insert", "lockAdminRole", "findProfile", "recordLogin", "appendAudit",
+                "listManagedUserIds", "countUsers", "findManagedUser", "deleteManagedUserRoles",
+                "bindManagedRole", "updateManagedUser", "updateManagedEnabled", "updateManagedSecurityVersion",
+                "countEnabledAdmins")) {
             assertTrue(configuration.hasStatement(UserMapper.class.getName() + "." + method), method);
         }
     }

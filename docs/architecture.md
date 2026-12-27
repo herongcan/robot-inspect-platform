@@ -32,18 +32,27 @@
 
 | 模块 | 内容 | 负责 Agent |
 |---|---|---|
-| `robot-common/*` | common-core / common-web / common-mq / common-security | 主 Agent（契约先行） |
-| `robot-domain/device-domain` | 设备、凭证元数据、能力 | B |
-| `robot-domain/patrol-domain` | 地图、区域、点位、路线、计划、任务、状态机 | B（地图）+ C（计划/任务/状态机） |
-| `robot-domain/dispatch-domain` | 调度策略、资源分配 | C |
-| `robot-domain/alarm-domain` | 告警规则、告警实例、双状态 | D |
-| `robot-domain/telemetry-domain` | 遥测模型、时序查询 | D |
-| `robot-infrastructure/*` | mysql / redis / mqtt / rabbitmq / tdengine 适配 | A（mqtt）+ D（redis/tdengine/rabbitmq 消费者适配）+ C（mysql 锁/乐观锁支撑） |
-| `robot-application/*` | device / patrol / dispatch / command / alarm / telemetry 应用服务 | 对应领域 Agent |
+| `robot-common/common-core` | 通用类型、错误码、基础工具 | 主 Agent（契约先行） |
+| `robot-common/common-web` | 统一响应、分页、追踪过滤 | 主 Agent（契约先行） |
+| `robot-common/common-mq` | 统一 MQ 消息契约与 AMQP 适配 | A |
+| `robot-common/common-security` | Spring Security、JWT、角色校验 | F |
+| `robot-application/user-application` | 登录、用户与角色、审计应用服务 | F |
+| `robot-application/device-application` | 设备档案、凭证、在线状态应用服务 | B |
+| `robot-application/patrol-application` | 地图/区域/点位/路线、计划、任务状态机与分配编排 | B（地图）+ C（计划/任务/调度） |
+| `robot-application/command-application` | 指令、Outbox 与调度结果 | C |
+| `robot-application/alarm-application` | 告警规则、求值、双状态与人工处理 | D |
+| `robot-application/telemetry-application` | 遥测上行、存储与查询应用服务 | D |
+| `robot-infrastructure/infrastructure-mysql` | MySQL 持久化（user 仓储为 MyBatis-Plus，其余 JdbcTemplate） | 各领域 Agent；user 仓储 F |
+| `robot-infrastructure/infrastructure-redis` | Redis 设备状态与调度锁适配 | D（设备状态）+ C（调度锁） |
+| `robot-infrastructure/infrastructure-mqtt` | MQTT 接入与协议适配 | A |
+| `robot-infrastructure/infrastructure-telemetry` | TDengine 遥测存储（HTTP REST）与 Redis 最新值 | D |
 | `robot-interfaces/rest-api` | REST Controller、鉴权注解 | F（安全）+ 各领域 Agent 暴露接口 |
 | `robot-interfaces/websocket-api` | WebSocket 推送 | D |
-| `robot-gateway` | 接入服务 | A |
-| `robot-simulator` | 模拟器 | E |
+| `robot-interfaces/uplink-api` | 上行消息入口、定时触发及指令/告警/遥测投递适配 | A |
+| `robot-platform` | Spring Boot 平台装配与启动入口，打包 Flyway 迁移资源（`deploy/mysql/migration`） | 主 Agent |
+| `robot-gateway` | 独立 MQTT 接入服务 | A |
+| `robot-simulator` | 独立模拟器 | E |
+| `robot-architecture` | 架构门禁测试（test-only，含字节码与 Maven 依赖 Ratchet） | 主 Agent |
 | `deploy/` | docker-compose 与各中间件配置（含 EMQX 认证/ACL） | 主 Agent + A |
 
 模块可按实现微调，但领域边界不得打破；跨模块调用只走对方暴露的应用服务接口或领域事件。
@@ -54,13 +63,13 @@
 
 | Agent | 负责范围 | 主要 Feature | 可写目录 | 禁止 |
 |---|---|---|---|---|
-| 项目负责人（默认当前会话） | 契约、业务实现、集成与独立验收 | 当前目标 | 目标涉及且未分派的文件 | 不与其他写者并发改同一文件 |
-| A 设备接入 | MQTT 3.1.1、EMQX 认证/ACL、DeviceAdapter、消息模型、PUBACK/应用层 ACK | F002、F006（接入侧） | `robot-gateway/`、`infrastructure-mqtt/`、`common-mq/` | 不改业务领域状态机 |
-| B 设备与地图 | 设备管理、凭证接口、地图/区域/点位/路线 | F001、F003 | `device-domain/`、`device-application/`、地图点位相关 | 不写调度与告警 |
-| C 任务调度 | 巡检计划、巡检任务、任务/点位状态机、资源匹配、并发控制、指令领域与调度 | F004、F005、F006（领域侧） | `patrol-domain/`（计划/任务）、`dispatch-domain/`、`command-application/` | 不改 MQTT 报文与告警模型 |
-| D 实时数据与告警 | 遥测消费、Redis 状态、TDengine、告警规则、双状态、恢复去重、WS 推送 | F007、F008、F009 | `alarm-domain/`、`telemetry-domain/`、`alarm-application/`、`telemetry-application/`、`websocket-api/`、`infrastructure-redis/tdengine/rabbitmq/` | 不改任务状态机 |
+| 项目负责人（默认当前会话） | 契约、业务实现、集成与独立验收 | 当前目标 | 目标涉及且未分派的文件（含 `robot-platform/`、`robot-architecture/`、`deploy/`） | 不与其他写者并发改同一文件 |
+| A 设备接入 | MQTT 3.1.1、EMQX 认证/ACL、DeviceAdapter、消息模型、PUBACK/应用层 ACK | F002、F006（接入侧） | `robot-gateway/`、`robot-infrastructure/infrastructure-mqtt/`、`robot-common/common-mq/`、`robot-interfaces/uplink-api/` | 不改业务领域状态机 |
+| B 设备与地图 | 设备管理、凭证接口、地图/区域/点位/路线 | F001、F003 | `robot-application/device-application/`、`robot-application/patrol-application/`（地图/区域/点位/路线） | 不写调度与告警 |
+| C 任务调度 | 巡检计划、巡检任务、任务/点位状态机、资源匹配、并发控制、指令领域与调度 | F004、F005、F006（领域侧） | `robot-application/patrol-application/`（计划/任务/调度编排）、`robot-application/command-application/`、`robot-infrastructure/infrastructure-redis/`（调度锁） | 不改 MQTT 报文与告警模型 |
+| D 实时数据与告警 | 遥测消费、Redis 状态、TDengine、告警规则、双状态、恢复去重、WS 推送 | F007、F008、F009 | `robot-application/alarm-application/`、`robot-application/telemetry-application/`、`robot-infrastructure/infrastructure-telemetry/`、`robot-infrastructure/infrastructure-redis/`（设备状态）、`robot-interfaces/websocket-api/` | 不改任务状态机 |
 | E 模拟器 | MQTT 客户端、模拟机器人、移动、采集、ACK、故障注入 | F011 | `robot-simulator/` | 不直连业务 Service，不用本地线程伪造消息 |
-| F 用户权限与接口 | 登录、JWT、Spring Security、三角色、用户管理、审计 | F012 | `common-security/`、`rest-api` 安全配置、`sys_user/role` 相关 | 不改设备认证方案 |
+| F 用户权限与接口 | 登录、JWT、Spring Security、三角色、用户管理、审计 | F012 | `robot-common/common-security/`、`robot-application/user-application/`、`robot-interfaces/rest-api/`（安全配置与用户/审计接口）、`robot-infrastructure/infrastructure-mysql/` 的 `user` 包 | 不改设备认证方案 |
 
 协作硬规则（与 PRD §12 一致并补充）：
 1. 一个 CHG 同一时刻只有一个写入者；交接前回填命令与 AC 结果，接手方先重读工作区。

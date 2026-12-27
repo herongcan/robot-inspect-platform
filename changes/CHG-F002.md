@@ -1,6 +1,6 @@
 # CHG-F002 设备接入与协议适配
 
-主规格 [F002-device-access.md](../specs/F002-device-access.md)（拟建）。基线 新建。当前阶段 历史证据回填（Feature 未验收）。优先级 P0。负责 Agent A（开发 Agent 1，D 协同状态联调）。
+主规格 `specs/F002-device-access.md`（拟建）。基线 新建。当前阶段 历史证据回填（Feature 未验收）。优先级 P0。负责 Agent A（开发 Agent 1，D 协同状态联调）。
 
 ## 变更范围
 
@@ -12,7 +12,7 @@
 - R-05 新增上行交付：网关标准化后发往 RabbitMQ；持久化消息、消费确认、有限重试及死信。重投保留 `messageId`，消费端独立幂等。状态更新按序号和事件时间防乱序；仅有效新心跳刷新存活依据，超时离线，重连同步状态。离线事件不等于任务已停止。
 - R-06 新增指令接入边界：封装 QoS 1 下行及 Broker PUBACK 证据，区分应用层 `COMMAND_ACK` 与 `COMMAND_RESULT`。按设备和 `commandId` 交接，调用返回不代表 PUBACK，PUBACK 不代表设备接受，ACK 不代表成功。
 - 保留项：[宪法](../docs/constitution.md) 第五、六、十条及 [消息模型](../docs/message-model.md) §1–3、§5、§7–8 不变。不新增 REST、表或迁移；F001 管档案和状态查询，F006 管 Outbox、重试与状态机，F007 及后续消费域不在本单实现。共享契约及部署文件由主 Agent 协调。
-- 已审边界（见 [进度](../docs/progress.md)）：EMQX 5.8.8，拒绝保留名 `__rejected_identity__`，重新启用不复活已吊销凭证。Q1 默认 10s 心跳、距最后有效心跳达到 30s 离线，可配置。接入侧首次 UTC 接收时间与设备事件时间分离；重复、乱序、遥测及队列重投不能续期，D 单写水位，B 查询。此批仅解码，不计时或更新状态。
+- 已审边界（见 [进度](../archive/progress-history.md)）：EMQX 5.8.8，拒绝保留名 `__rejected_identity__`，重新启用不复活已吊销凭证。Q1 默认 10s 心跳、距最后有效心跳达到 30s 离线，可配置。接入侧首次 UTC 接收时间与设备事件时间分离；重复、乱序、遥测及队列重投不能续期，D 单写水位，B 查询。此批仅解码，不计时或更新状态。
 - T03 心跳：按可信登记选择 `MQTT_VENDOR_A`（消息模型 §1）或 `MQTT_VENDOR_B`（依次 `mid,id,kind,ts,seq,trace,v,body,protocol`），只收 `robot/{deviceId}/heartbeat`、类型 `HEARTBEAT`、版本字符串 `1.0` 和空对象。拒绝不合格身份、跨格式、缺失/重复/额外字段和隐式类型转换。输出完整九字段，不复用模拟器代码。
 - 未决问题：B/A 管理端口装配、迟到操作隔离、凭证幂等键及恢复迁移；B 提供可信档案获取契约；A/D 协调首次接收时间传递、持久化、时钟偏差及路由；其余报文与指令关联另审。本片按 F011 从 1 起的样例校验正整数序号和正 UTC 毫秒，零值兼容性待确认，不据本片冻结全局取值范围。
 
@@ -33,9 +33,9 @@
 | AC-11 | 真实下行分别观察无 PUBACK、只有 PUBACK、随后设备 ACK、结果及重复 ACK；混入错误设备关联 | 仅实际 PUBACK、合法设备 ACK 分别提供发送和接受证据，结果单独交付；无伪确认或串单。F006 联调时校验 `broker_ack_at`、`device_ack_at` 分列与任务状态 | 部分通过。F006 联验实测双协议 PING、`broker_ack_at` 与 `device_ack_at` 分列、`execution_result`、无 ACK 时原 `commandId` 重发 4 次后 `retry_count=3`/`TIMEOUT`、仅 PUBACK 时 `device_ack_at` 为空、重连恢复原 ID；`OutboxClaimScenario` 验证早到 RESULT/ACK 不替代 PUBACK、PUBACK 后可收敛。`CommandOutcomes`/`CommandDelivery` 按 `command_id + device_id + credential_version` 关联并用 `COALESCE` 保护日期/结果，但脚本未明确实测错误设备关联与重复 ACK 不覆盖终态。 |
 | AC-12 | 中断并恢复 Broker、重启网关，检查订阅、健康端点、指标和日志 | 恢复后新消息可达，不重复生效；连接、接入 TPS、在线/离线、积压与失败可观测，可按可用关联 ID 排查，证据不含凭证 | 部分通过。EMQX/网关重启后健康恢复、新帧可达，失败日志脱敏有证据；全套连接/接入 TPS/在线离线/积压与失败指标及容量未验。 |
 
-与 [M1 集成计划](../docs/progress.md) 对照：M1-01 → AC-03；M1-02 → AC-01、AC-02、AC-06、AC-07；M1-03 → AC-08、AC-09；M1-04 → AC-04；M1-05 → AC-05。A 提供 Broker 侧证据和管理调用故障点，B 提供提交前后故障点及审计，E 提供真实会话，主 Agent 独立复跑。
+与 [M1 集成计划](../archive/progress-history.md) 对照：M1-01 → AC-03；M1-02 → AC-01、AC-02、AC-06、AC-07；M1-03 → AC-08、AC-09；M1-04 → AC-04；M1-05 → AC-05。A 提供 Broker 侧证据和管理调用故障点，B 提供提交前后故障点及审计，E 提供真实会话，主 Agent 独立复跑。
 
-代理证据引用：[进度 · M1 F002 代理侧独立验收](../docs/progress.md)（2026-12-20）和 [部署说明](../deploy/README.md)。主 Agent 在隔离 EMQX 执行 `python3 -B deploy/tests/broker_acceptance.py -v`（五组）及 `python3 -B deploy/tests/probe_tls.py`。本批未重跑代理，不把临时账号等同于 F001 注册。F011 的真实 MQTT 证据不替代网关解析验收。
+代理证据引用：[进度 · M1 F002 代理侧独立验收](../archive/progress-history.md)（2026-12-20）和 [部署说明](../deploy/README.md)。主 Agent 在隔离 EMQX 执行 `python3 -B deploy/tests/broker_acceptance.py -v`（五组）及 `python3 -B deploy/tests/probe_tls.py`。本批未重跑代理，不把临时账号等同于 F001 注册。F011 的真实 MQTT 证据不替代网关解析验收。
 
 ## 设计（Plan，按需填写）
 
@@ -60,50 +60,15 @@
 - [ ] T04 串联真实上行、重投与心跳超时恢复 → 文件：`robot-gateway/`、`robot-gateway/src/test/` ｜ 依赖：T01–T03、F011、B/D 状态与队列契约、Q1 ｜ 覆盖：AC-09、AC-10、AC-12 ｜ 先写失败测试：`HeartbeatRecoveryIT`、`IngressDeliveryIT`
 - [ ] T05 验证下行、两级确认与结果关联 → 文件：`robot-gateway/`、`robot-infrastructure/infrastructure-mqtt/` ｜ 依赖：T01、T03、F011，业务断言待 F006 ｜ 覆盖：AC-06、AC-11 ｜ 先写失败测试：`CommandEvidenceIT`
 
-涉及文件、执行命令、完成项和下一步（2026-12-21，开发 1）：
+## 当前交接
 
-- 临时补丁仅含本 CHG 和 `robot-gateway/src/`。包 `com.robot.inspect.gateway`：主类 `DeviceAdapter`、`DeviceAdapterRegistry`、`MqttDeviceAdapter`、`SimulatorDeviceAdapter`、`RegisteredDevice`、`DeviceMessage`；测试 `DeviceAdapterRegistryTest`、`NormalizationContractTest`、`CapturedHeartbeatIT`。未覆盖 Phase 0 源文件。
-- `pwd`、`ls`、`rg`、`cat`、`head`、`tail`、`sed` 复核 SDD、技能、进度、相关 CHG 与工程；`cp -n` 取得 CHG 基线，`apply_patch` 在隔离工作区编辑。临时 POM、构建结果与日志不进入补丁。
-- 隔离工程 Java 21、Spring Boot 3.5.16：先运行 `mvn -B -o -ntp test`，无生产类时测试编译失败（`red.log`）。首次试跑 Mockito 动态挂载不可用，改用显式未知协议测试对象，保留拒绝断言。追加孤立代理字符反例后同命令双协议各失败一次（`red-validation.log`，11 项中 2 失败）。补文本校验后 `mvn -B -o -ntp clean verify` 通过（`green.log`，注册表 4、标准化 7，零失败/错误/跳过）。非原工程全量验收。
-- [x] G1-03 主 Agent 已集成上述网关源码、测试和 deploy/tests/simulator_acceptance.py。真实 EMQX 四帧交叉验收通过。可信登记来自隔离测试配置。命令与报告见 docs/progress.md 的 2026-12-21 G1-03 交接。剩余 T03b、T04 不在本批。
-
-G1-05 开发 1 隔离交接（后续已集成，见文末）：
-
-- 补丁仅含本 CHG 和 `robot-infrastructure/infrastructure-mqtt/src/` 下 `com.robot.inspect.mqtt` 的 `EmqxDeviceBroker.java`、`EmqxDeviceBrokerTest.java`。本机回环 HTTP(S) 管理接口，逐次登录，不缓存设备身份或令牌。调用方负责清零密钥数组。
-- `work/g105a` 下 `bash test.sh`（`javac --release 21`、临时同签名端口、JUnit 5、本机随机端口 HTTP 测试端）：先缺实现编译失败（`red.log`），新增轮换身份不符及 ACL 单主题数组用例后 19 项中 2 失败（`red-validation.log`），修复后 19 项全通过，无跳过（`green.log`）。临时端口、工具和日志不交付。
-- 主 Agent 装配端口和依赖后可复跑 `mvn -pl robot-infrastructure/infrastructure-mqtt -am -Dtest=EmqxDeviceBrokerTest -Dsurefire.failIfNoSpecifiedTests=false test`。待真实 EMQX、F001/F012 验证旧会话拒发、重连、密钥交接、崩溃与迟到写恢复。UNKNOWN 不交密钥，平台隔离并确认在途写终结后再执行 BLOCK；未确认不得重签。
-
-### G1-05 主 Agent 交接 · 2026-12-22
-
-开发补丁已复审集成。执行 deploy/README.md 的 device_acceptance.py，真实 MySQL 8、EMQX 5.8.8、MQTT TLS 与平台 HTTP 通过，故障由仅限测试的本地管理面转发器和临时库约束注入。旧实现清退后 150ms 即放弃，真实空闲连接约 5.1s 才消失，补失败反例后采用最长 8 秒、最多 20 次复核，超时仍不确认。原项目 mvn -B -ntp -o clean verify 共 101 项通过，认证回归通过。详见 docs/progress.md。只验本批，未合并主规格。
-
-### G1-06 单 Agent 设计与实施（2026-12-22）
-
-沿用 Q1。F011 在原 MQTT 会话切换遥测、重放原帧，F002 校验主题和类型，接入时间随消息传递。状态消费者按设备串行，按消息 ID 去重并比较序号和事件时间。F001 查询使用心跳接收时间计算绝对截止点，无心跳离线。模式选型沿用双协议适配器，时间比较使用纯值对象。跨模块仅扩展上行与状态读接口，保留旧心跳入口、注册和权限规则。先测边界、乱序和协议，再联验存储与消息。
-
-- G1-06 T03b/T04 部分实现。DeviceAdapter、DeviceAdapterRegistry、DeviceMessage、RegisteredDevice 增加电量遥测及主题校验。AC-08 仅新增 IngressTest 覆盖 B 协议遥测及错主题。AC-09 仅水位比较单测，AC-10/12 未验证。正式档案、TLS 订阅、首次接收时间采集、RabbitMQ 可靠投递消费及 Redis 均未接通。命令见 docs/progress.md 末尾。
-
-### G1-06 续接设计（2026-12-22）
-
-仅心跳和电量遥测。正式档案通过受控 RabbitMQ 内部请求返回协议和有效凭证代次，网关不读他域表；复用策略注册表，TLS 独立身份，收到即取 UTC 毫秒。统一消息附带接收时间和代次，持久队列确认路由和发布后才完成 QoS1 接收。平台单写，失败有限退避重试后死信。V6 增加设备消息去重与电量水位，保留 V1–V5；回退先停接入并保留表。事务提交后按水位版本更新 Redis，超时不续命，档案按同一截止点过滤。默认关闭接入，显式启用，不更改外部认证、角色或 REST 路径。先运行正式注册双协议失败用例，再接线并独立复跑 M1。已加载 java-spring-patterns、distributed-microservice-architect。
-
-2026-12-23 故障反例：管理队列不可达 6 秒后，QoS1 重投被重新计时。网关在独占持久目录以 MQTT 包号区分未确认帧，仅保存主题与报文摘要和首次接收毫秒，重连或进程重启后匹配原帧；发布确认或明确拒绝后清理。档案查验排除签发前收到的消息。消费者只在本地事务完成后确认。MQTT 订阅纳入健康，观察恢复后新消息。
-
-### 2026-12-23 G1-06 交接（本目标通过）
-
-common-mq/Uplink、MqttIngress、IngressReceipt、DeviceAdapter、DeviceAdapterRegistry、DeviceMessage、RegisteredDevice、UplinkConsumer、平台及网关配置和 Maven 依赖、IngressTest。T03b/T04 本批心跳与电量路径完成；未将其他消息类型、指标全覆盖或指令下行标完成。AC-01/06 代理边界沿用历史证据，AC-11 未验证。
-
-单 Agent 开发后停写，同一执行者在新环境独立运行 `mvn -B -ntp -o clean verify`（107 项全过）、`python3 -B deploy/tests/device_acceptance.py -v` 和 `python3 -B deploy/tests/heartbeat_acceptance.py -v`（各 1 项通过）。命令、失败反例和证据见 deploy/README.md G1-06、docs/progress.md 同日交接。仅 M1 结论，不归档、不合并、不继续开发。
-
-## 2026-12-24 历史证据回填与剩余缺口
-
-本轮仅核对既有 G1-01、G1-03、G1-05、G1-06 及 Phase 3 的 F006 联验证据，回填上表实际结果。Feature 未验收，不生成主规格、不归档；未启动 Phase 4，未处理 F011、F012 后续开发，未修改既有 AC 预期或冻结决策。
-
-- `G4-01`（F002/F007/F011 上行链路）：完整六类上行（含独立 `status`、`event`）的九字段标准化、身份/路由校验、异常包过滤、去重、有限重试、死信及独立消费者故障隔离。当前 `MqttIngress` 仅订阅 `heartbeat`、`telemetry`、`command/ack`、`command/result`，`DeviceMessage.MessageType` 仅含 `HEARTBEAT`、`TELEMETRY`。
-- `G4-02`（F007 遥测存储）：遥测持久化至 TDengine、Redis 最新值不倒退且带 TTL；不在本变更已验范围。
-- `G6-02`（故障恢复）：完整故障矩阵，补充重复、错误设备关联、迟到反馈不覆盖终态、进程崩溃时点、重启恢复及关键指标/容量验收。
-- `G6-03`（P0 总验收）：逐项核对 F001–F012 全部规则与 AC、迁移、契约、审查、全量构建及真实集成，输出通过或缺口清单。
-
-### G4-01 实施范围
-
-新增可选完整上行模式。六类九字段报文复用适配器与精确 Topic 映射；既有短格式指令反馈保持兼容，并归一化为完整消息。心跳、电量和指令处理保持现有业务路由，新增独立规范消息队列及死信，消费端只持久化去重收据，不存高频遥测正文。队列确认后再确认 MQTT；跨队列部分成功允许重投，消费者各自幂等。复用策略注册表；不新建业务存储架构。AC-08/10 优先补证据，G4-02 延后。
+- 状态：历史证据回填完成，Feature 未验收，不生成主规格、不归档；主规格 `specs/F002-device-access.md` 仍拟建。
+- 验收分布：AC-01–04、06、08、09、10 通过；AC-05、07、11、12 部分通过（各自剩余范围见上表）。
+- 关键里程碑与失败记录（完整见 [progress-history.md](../archive/progress-history.md)）：
+  - G1-03 心跳解码：首轮红灯（无实现编译失败；孤立代理字符反例 11 项中 2 失败），修复后注册表 4 + 标准化 7 通过；集成后 `simulator_acceptance.py --gateway` 四帧交叉通过。
+  - G1-05 凭证交接：`EmqxDeviceBrokerTest` 19 项红灯（2 失败）→ 19 通过；真实 `device_acceptance.py` 中旧会话清退 150ms 即放弃、真实空闲连接约 5.1s 才消失，改为最长 8 秒 × 最多 20 次复核；原项目全量 101 项通过。
+  - G1-06 接入：T03b/T04 仅心跳与电量路径完成；故障反例——管理队列不可达 6 秒后 QoS1 重投被重新计时，改为按 MQTT 包号持久化未确认帧（主题+报文摘要+首次接收毫秒），重连/重启后匹配原帧；档案查验排除签发前消息；消费者仅在本地事务完成后确认；MQTT 订阅纳入健康检查。全量 107 项通过。
+  - G4-01（2026-12-25）：完整六类上行（含独立 `status`、`event`）通过，`uplink_acceptance.py` 1 组（24.332s）；AC-08、AC-10 按该范围更新为通过。
+- 设计落定要点：网关不读他域表，经受控 RabbitMQ 内部请求取得协议与有效凭证代次；统一消息附接收时间与代次；持久队列确认路由与发布后才完成 QoS1 接收；V6 增加设备消息去重与电量水位；事务提交后按水位版本更新 Redis；接入默认关闭、显式启用。
+- 未完成/缺口：AC-05 未穷举全部迟到写与进程崩溃时点；AC-07 仅覆盖部分越权方向；AC-11 未实测错误设备关联与重复 ACK 不覆盖终态；AC-12 全套连接/TPS/在线离线/积压指标与容量未验；G6-02 完整故障矩阵、G6-03 P0 总验收未做。
+- 下一步：补齐上述缺口后完成 Feature 验收与主规格合并决策；证据脚本 `deploy/tests/{broker,simulator,uplink,device,heartbeat}_acceptance.py`，说明见 `deploy/README.md`。

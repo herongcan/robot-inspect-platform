@@ -75,9 +75,9 @@ public final class DeviceModels {
         }
     }
 
-    record Operation(String operationId, String deviceId, Action action, Actor actor, int expectedVersion,
-                     String priorStatus, int attempt, boolean lateWriteRisk) {
-        boolean issuesSecret() {
+    public record Operation(String operationId, String deviceId, Action action, Actor actor, int expectedVersion,
+                            String priorStatus, int attempt, boolean lateWriteRisk) {
+        public boolean issuesSecret() {
             return action == Action.REGISTER || action == Action.ROTATE;
         }
     }

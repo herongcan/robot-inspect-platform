@@ -46,6 +46,10 @@
 
 ## 4. 接口清单（按模块）
 
+### 实时推送（F009，P0）
+
+使用 `GET /api/v1/ws` 升级为 WebSocket，以 `Authorization: Bearer <token>` 握手。ADMIN、OPERATOR、VIEWER 按既有读权限接收 `STATUS`、`TELEMETRY`、`ALARM`。可选 `deviceId` 精确筛选设备。消息为 `{type,deviceId,timestamp,data}`，时间为 UTC 毫秒。服务端推送，客户端无需发送订阅命令。过期或撤权后关闭连接，再连接需有效令牌。重连的历史及快照按既有 REST 接口查询。
+
 ### 4.1 认证与用户（F012，P0）
 | 方法 | 路径 | 角色 | 说明 |
 |---|---|---|---|
@@ -56,6 +60,8 @@
 | GET | `/users` | ADMIN | 分页查询 |
 | POST | `/users/{userId}/enable` / `disable` | ADMIN | 启停 |
 | POST | `/users/{userId}/assign-role` | ADMIN | 分配角色 |
+
+创建提交 `username`、`password`、非空 `roles` 集合，默认启用。编辑可更新用户名或重置密码。分配角色提交完整的 `roles` 集合；启停无需请求体。查询及写入结果仅返回用户 ID、用户名、状态、角色及最后登录时间，不返回口令或散列。最后一名启用管理员不得停用或撤去 ADMIN，冲突返回 409。改密、启停或角色实际变化使旧访问令牌立即失效。
 
 ### 4.2 设备管理（F001，P0）
 | 方法 | 路径 | 角色 | 说明 |

@@ -12,11 +12,26 @@
     <dependencies>
         <dependency>
             <groupId>com.robot.inspect</groupId>
-            <artifactId>common-mq</artifactId>
+            <artifactId>telemetry-application</artifactId>
+            <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-data-redis</artifactId>
+            <groupId>com.robot.inspect</groupId>
+            <artifactId>infrastructure-telemetry</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.robot.inspect</groupId>
+            <artifactId>uplink-api</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.robot.inspect</groupId>
+            <artifactId>websocket-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.robot.inspect</groupId>
+            <artifactId>common-mq</artifactId>
         </dependency>
         <dependency>
             <groupId>com.robot.inspect</groupId>
@@ -24,7 +39,23 @@
         </dependency>
         <dependency>
             <groupId>com.robot.inspect</groupId>
+            <artifactId>infrastructure-redis</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.robot.inspect</groupId>
             <artifactId>device-application</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.robot.inspect</groupId>
+            <artifactId>alarm-application</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.robot.inspect</groupId>
+            <artifactId>patrol-application</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.robot.inspect</groupId>
+            <artifactId>command-application</artifactId>
         </dependency>
         <dependency>
             <groupId>com.robot.inspect</groupId>
@@ -33,10 +64,6 @@
         <dependency>
             <groupId>com.robot.inspect</groupId>
             <artifactId>rest-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-jdbc</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -61,19 +88,6 @@
         <dependency>
             <groupId>com.robot.inspect</groupId>
             <artifactId>common-security</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.flywaydb</groupId>
-            <artifactId>flyway-core</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.flywaydb</groupId>
-            <artifactId>flyway-mysql</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.mysql</groupId>
-            <artifactId>mysql-connector-j</artifactId>
-            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

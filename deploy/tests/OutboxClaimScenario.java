@@ -1,5 +1,7 @@
 package com.robot.inspect.platform;
 
+import com.robot.inspect.command.application.CommandOutcomes;
+import com.robot.inspect.command.application.DeviceCommands;
 import org.springframework.boot.SpringApplication;
 import org.springframework.jdbc.core.JdbcTemplate;
 

@@ -1,5 +1,6 @@
 package com.robot.inspect.platform;
 
+import com.robot.inspect.patrol.application.PatrolState;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
 

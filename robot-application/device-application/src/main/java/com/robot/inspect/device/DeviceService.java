@@ -9,6 +9,7 @@ import com.robot.inspect.user.application.SecurityAudit.Reason;
 import com.robot.inspect.user.application.SecurityAudit.Stage;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -39,13 +40,15 @@ public class DeviceService {
     private final SecurityAudit audit;
     private final TransactionTemplate tx;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     public DeviceService(DeviceStore store, DeviceBroker broker, SecurityAudit audit,
-                         PlatformTransactionManager transactions, Clock clock) {
+                         PlatformTransactionManager transactions, Clock clock, ApplicationEventPublisher events) {
         this.store = store;
         this.broker = broker;
         this.audit = audit;
         this.clock = clock;
+        this.events = events;
         this.tx = new TransactionTemplate(transactions);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -149,6 +152,9 @@ public class DeviceService {
             }
             var op = new Operation(operationId, id, action, actor, access.credentialVersion(), access.credentialStatus(), 0, false);
             store.reserve(op, key);
+            if (action != Action.REGISTER) {
+                events.publishEvent(new DeviceStatus.AccessChanging(id));
+            }
             record(op, Stage.INTENT, Outcome.PENDING, Reason.NONE);
             return op;
         });

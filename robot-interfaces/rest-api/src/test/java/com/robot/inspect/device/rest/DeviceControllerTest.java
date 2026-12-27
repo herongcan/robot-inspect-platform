@@ -8,6 +8,7 @@ import com.robot.inspect.device.DeviceModels.*;
 import com.robot.inspect.device.DeviceService;
 import com.robot.inspect.user.application.SecurityAudit;
 import com.robot.inspect.user.application.UserAuthService;
+import com.robot.inspect.user.application.UserManagementService;
 import com.robot.inspect.user.application.UserRepository;
 import com.robot.inspect.user.rest.UserWebConfiguration;
 import jakarta.servlet.Filter;
@@ -47,6 +48,7 @@ class DeviceControllerTest {
     private final AnnotationConfigWebApplicationContext context = new AnnotationConfigWebApplicationContext();
     private final UserRepository users = mock(UserRepository.class);
     private final SecurityAudit audit = mock(SecurityAudit.class);
+    private final UserManagementService management = mock(UserManagementService.class);
     private final Clock clock = Clock.fixed(Instant.parse("2026-12-21T00:00:00Z"), ZoneOffset.UTC);
     private final byte[] key = io.jsonwebtoken.Jwts.SIG.HS256.key().build().getEncoded();
     private final JwtAccessTokens tokens = new JwtAccessTokens(key, "platform", "api", clock, users);
@@ -61,6 +63,7 @@ class DeviceControllerTest {
         context.addBeanFactoryPostProcessor(factory -> {
             factory.registerSingleton("devices", service);
             factory.registerSingleton("authService", auth);
+            factory.registerSingleton("userManagementService", management);
             factory.registerSingleton("tokens", tokens);
             factory.registerSingleton("errors", new ApiErrorWriter(new ObjectMapper()));
         });

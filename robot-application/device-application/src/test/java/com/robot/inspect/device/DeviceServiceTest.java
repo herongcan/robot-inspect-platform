@@ -2,6 +2,7 @@ package com.robot.inspect.device;
 
 import com.robot.inspect.common.device.DeviceBroker;
 import com.robot.inspect.user.application.SecurityAudit;
+import org.springframework.context.ApplicationEventPublisher;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
@@ -21,9 +22,10 @@ class DeviceServiceTest {
     private final SecurityAudit audit = mock(SecurityAudit.class);
     private final DeviceBroker broker = mock(DeviceBroker.class);
     private final PlatformTransactionManager tx = mock(PlatformTransactionManager.class);
+    private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
     private final Actor actor = new Actor("user-1", "trace-1");
     private final String id = "rb-" + "a".repeat(32);
-    private final DeviceService service = new DeviceService(store, broker, audit, tx, Clock.systemUTC());
+    private final DeviceService service = new DeviceService(store, broker, audit, tx, Clock.systemUTC(), events);
 
     DeviceServiceTest() {
         when(tx.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
@@ -49,6 +51,14 @@ class DeviceServiceTest {
         assertTrue(result.deviceSecret().length() >= 32);
         assertFalse(result.toString().contains(result.deviceSecret()));
         assertArrayEquals(new char[buffer.get().length], buffer.get());
+    }
+
+    @Test
+    void accessChangingEventIsPublishedAfterCredentialChangingReservation() {
+        when(broker.apply(eq(ROTATE), eq(id), any(), anyString(), eq(3), eq(actor.traceId())))
+                .thenReturn(SUCCESS);
+        service.rotate(id, "key-event", actor);
+        verify(events).publishEvent(new DeviceStatus.AccessChanging(id));
     }
 
     @Test

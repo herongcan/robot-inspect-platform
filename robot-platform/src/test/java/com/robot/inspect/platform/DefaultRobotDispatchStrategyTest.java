@@ -1,5 +1,6 @@
 package com.robot.inspect.platform;
 
+import com.robot.inspect.command.application.DefaultRobotDispatchStrategy;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;

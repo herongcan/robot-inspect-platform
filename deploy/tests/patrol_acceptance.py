@@ -9,6 +9,7 @@ class PatrolAcceptance(unittest.TestCase):
     setUpClass = classmethod(DeviceAcceptance.setUpClass.__func__)
     sql = classmethod(DeviceAcceptance.sql.__func__)
     app = DeviceAcceptance.app
+    raw_api = DeviceAcceptance.raw_api
     api = DeviceAcceptance.api
     login = DeviceAcceptance.login
 

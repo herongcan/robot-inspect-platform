@@ -12,7 +12,32 @@
     <dependencies>
         <dependency>
             <groupId>com.robot.inspect</groupId>
+            <artifactId>telemetry-application</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.robot.inspect</groupId>
             <artifactId>user-application</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.robot.inspect</groupId>
+            <artifactId>device-application</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.robot.inspect</groupId>
+            <artifactId>patrol-application</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.robot.inspect</groupId>
+            <artifactId>command-application</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.robot.inspect</groupId>
+            <artifactId>alarm-application</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jdbc</artifactId>
         </dependency>
         <dependency>
             <groupId>com.baomidou</groupId>
@@ -22,6 +47,19 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-mysql</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.mysql</groupId>
+            <artifactId>mysql-connector-j</artifactId>
+            <scope>runtime</scope>
         </dependency>
     </dependencies>
 </project>

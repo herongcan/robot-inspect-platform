@@ -1,0 +1,8 @@
+com/robot/inspect/uplink/api/TelemetryDelivery.class
+com/robot/inspect/uplink/api/NormalizedUplinkConsumer.class
+com/robot/inspect/uplink/api/UplinkConsumer.class
+com/robot/inspect/uplink/api/CommandDelivery$1.class
+com/robot/inspect/uplink/api/AlarmDelivery.class
+com/robot/inspect/uplink/api/CommandAuthorization.class
+com/robot/inspect/uplink/api/CommandDelivery.class
+com/robot/inspect/uplink/api/DispatchTicker.class

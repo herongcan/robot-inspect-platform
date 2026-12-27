@@ -148,3 +148,9 @@ python3 -B deploy/tests/dispatch_acceptance.py -v
 ## G4-04 · 告警人工处理与温度故障验收
 
 沿用 G4-01 的完整上行配置，平台和网关同时启用 `ROBOT_ALARM_ENABLED=true`。用独立 Compose 项目启动 EMQX、RabbitMQ 和 Redis，Java 21 打包后执行 `python3 -B deploy/tests/alarm_handling_acceptance.py -v`。脚本建立两台独立模拟器身份和一次性 MySQL 8。故障操作只向目标设备发送温度样本（异常 75 C，恢复 20 C），使用正常 MQTT 遥测路径。未使用故障操作时，模拟器的既有遥测行为保持不变。
+
+## G5-02 · 实时 WebSocket
+
+平台和网关设置 `ROBOT_WEBSOCKET_ENABLED=true`。状态与遥测由独立 RabbitMQ 队列推送，告警在平台事务提交后推送。平台默认最多 128 个会话，每会话缓冲 32 条消息，可用 `ROBOT_WEBSOCKET_MAX_SESSIONS` 和 `ROBOT_WEBSOCKET_BUFFER` 配置。单帧最多 64 KiB，满缓冲关闭该连接。连接者需以 Authorization Bearer 握手，可加 `deviceId` 精确筛选。重连重新认证，在线流不回放。公网部署使用 TLS 和信任的同源反代。
+
+在独立 Compose 项目启动 RabbitMQ，打包后执行 `python3 -B deploy/tests/websocket_acceptance.py -v`。夹具自建 MySQL 8，调用真实 WebSocket 客户端验证会话与推送路径。

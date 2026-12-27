@@ -215,6 +215,17 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
             }
             pending.complete();
             metrics.counter("robot.ingress.published").increment();
+            if (env.getProperty("robot.websocket.enabled", Boolean.class, false)
+                    && (frame.messageType() == DeviceMessage.MessageType.HEARTBEAT
+                        || frame.messageType() == DeviceMessage.MessageType.DEVICE_STATUS
+                        || frame.messageType() == DeviceMessage.MessageType.TELEMETRY)) {
+                try {
+                    rabbit.send(Uplink.LIVE, MessageBuilder.withBody(json.writeValueAsBytes(event))
+                            .setDeliveryMode(MessageDeliveryMode.NON_PERSISTENT).build());
+                } catch (org.springframework.amqp.AmqpException unavailable) {
+                    metrics.counter("robot.ingress.live.dropped").increment();
+                }
+            }
             LOG.debug("Published deviceId={} messageId={} traceId={}", id, frame.messageId(), frame.traceId());
         } catch (Exception failure) {
             metrics.counter("robot.ingress.failures").increment();

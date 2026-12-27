@@ -12,7 +12,7 @@ final class TelemetryScenario {
     public static void main(String[] args) throws Exception {
         try (var context = SpringApplication.run(PlatformApplication.class,
                 "--server.address=127.0.0.1", "--server.port=0")) {
-            var store = context.getBean(TelemetryStore.class);
+            var store = context.getBean(com.robot.inspect.telemetry.application.TelemetryService.class);
             long start = Instant.now().minusSeconds(120).truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
                     .toEpochMilli();
             String device = "rb-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";

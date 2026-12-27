@@ -1,0 +1,4 @@
+com/robot/inspect/redis/dispatch/RedisDispatchConfiguration.class
+com/robot/inspect/redis/device/RedisDeviceStatus.class
+com/robot/inspect/redis/dispatch/RedisDispatchCoordinator.class
+com/robot/inspect/redis/device/RedisDeviceConfiguration.class

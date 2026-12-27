@@ -23,7 +23,7 @@ import org.springframework.security.web.util.matcher.OrRequestMatcher;
 
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
-@Import(AuthController.class)
+@Import({AuthController.class, UserManagementController.class})
 public class UserWebConfiguration {
     @Bean
     SecurityFilterChain userSecurityFilterChain(HttpSecurity http, JwtAccessTokens tokens,
@@ -41,6 +41,15 @@ public class UserWebConfiguration {
                         AnonymousAuthenticationFilter.class)
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(publicEndpoints).permitAll()
+                        .requestMatchers(paths.matcher(HttpMethod.GET, "/api/v1/ws"))
+                        .hasAnyAuthority(Role.ADMIN.name(), Role.OPERATOR.name(), Role.VIEWER.name())
+                        .requestMatchers(paths.matcher(HttpMethod.GET, "/api/v1/users"),
+                                paths.matcher(HttpMethod.POST, "/api/v1/users"),
+                                paths.matcher(HttpMethod.PUT, "/api/v1/users/{id}"),
+                                paths.matcher(HttpMethod.POST, "/api/v1/users/{id}/enable"),
+                                paths.matcher(HttpMethod.POST, "/api/v1/users/{id}/disable"),
+                                paths.matcher(HttpMethod.POST, "/api/v1/users/{id}/assign-role"))
+                        .hasAuthority(Role.ADMIN.name())
                         .requestMatchers(paths.matcher(HttpMethod.POST, "/api/v1/alarms/{id}/acknowledge"),
                                 paths.matcher(HttpMethod.POST, "/api/v1/alarms/{id}/start-processing"),
                                 paths.matcher(HttpMethod.POST, "/api/v1/alarms/{id}/resolve"),

@@ -24,11 +24,11 @@
 ## 实现计划（Tasks）
 
 - [ ] T01 六类消息入口和可靠交付 → 文件：`robot-gateway/`、`robot-platform/`、`robot-simulator/` ｜ 覆盖：AC-01、AC-02 ｜ 先写失败测试：`FullUplinkTest`。
-- [x] T02 遥测存储与查询 ｜ 依赖：G4-02 ｜ 覆盖：AC-03。真实反例与结果见 TelemetryScenario.java 和最新交接。
+- [x] T02 遥测存储与查询 ｜ 依赖：G4-02 ｜ 覆盖：AC-03。真实反例与结果见 `TelemetryScenario.java` 和 [progress-history.md](../archive/progress-history.md) 的 G4-02 交接。
 
 - G4-02：新增独立遥测队列，批量写入 TDengine，成功后原子更新 Redis 最新值。原上行与调度所需的 MySQL 电量投影保持兼容。历史按 UTC 左闭右开时间范围，支持窗口聚合。以设备与采样时间标识同一时序点；相同帧重投幂等。
 - Redis 键按设备与指标隔离，比较凭证代次、序号和时间戳；拒绝旧帧时不续 TTL。历史正文存 TDengine。
 
 同一设备、指标和事件毫秒是 TDengine 时序点身份。同一时点的不同值按 TDengine 同键覆盖，历史不承诺保留两份采集。Redis 以凭证代次和水位判新，键到期后无内存回源。环境指标每个编码独立子表。RabbitMQ 批量监听最多 32 条，完成真实写入后返回；MySQL 只保留前序业务投影和去重元数据。生产量级与完整故障矩阵留后续总验收。
 
-涉及文件及证据见 `docs/progress.md` 最新交接。
+涉及文件及证据见 [progress-history.md](../archive/progress-history.md) 的 G4-02 交接。
