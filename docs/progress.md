@@ -16,7 +16,7 @@
 | Phase 2 地图与巡检任务     | G2-01–G2-04 通过，已合并             | `specs/F003-map-point-route.md`、`specs/F004-plan-task.md`                          |
 | Phase 3 可靠指令与调度     | G3-01–G3-04 通过，已合并             | `specs/F005-dispatch.md`、`specs/F006-command.md`                                   |
 | Phase 4 遥测与告警       | G4-01–G4-04 通过                 | F007/F008 变更未合并，见 `changes/CHG-F007.md`、`CHG-F008.md`                              |
-| Phase 5 用户/推送/记录    | G5-01 至 G5-03 通过；G5-04 未启动 | 见 `changes/CHG-F012.md`、`CHG-F009.md`、[CHG-F010](../changes/CHG-F010.md)                                              |
+| Phase 5 用户/推送/记录    | G5-01 至 G5-04 通过 | 见 `changes/CHG-F012.md`、`CHG-F009.md`、[CHG-F010](../changes/CHG-F010.md)                                              |
 | Phase 6–7 交付验收 / P1 | 未启动                            | 按 `docs/goals.md`                                                                  |
 | 架构纠偏 ARCH 系列        | ARCH-001–ARCH-008 验收通过、已归档     | 字节码与 Maven 债务均为 0；见 [ARCH-008](../archive/CHG-ARCH-008.md#当前交接)                    |
 | SDD 文档治理 / 存量清理     | 已完成（2026-12-27）                | 治理三件套校准为单独授权变更，见 `docs/constitution.md` 变更记录；存量清理结果见 `archive/progress-history.md` |
@@ -30,13 +30,13 @@
 | CHG-F007 | 遥测上行与存储        | 开发中（G4-01/G4-02 证据已回填） | 待合并决策              |
 | CHG-F008 | 告警规则与触发        | 开发中（G4-03/G4-04 证据已回填） | 待合并决策              |
 | CHG-F009 | WebSocket 实时推送 | G5-02 通过（部分 AC），开发中    | 待完整 Feature 与合并决策  |
-| CHG-F012 | 认证、授权、用户管理与审计  | G5-01 通过（部分 AC），开发中    | 待 G5-04 全接口复验与合并决策 |
+| CHG-F012 | 认证、授权、用户管理与审计 | G5-04 矩阵通过 | 证据及 F012 剩余项见 [当前交接](../changes/CHG-F012.md#当前交接) |
 
 ## 阻塞与待决策
 
-- G5-03 已验收，F010 待合并授权；G5-04 未启动。
+- G5-03、G5-04 已验收，F010 待合并授权；F012 完整验收边界见 CHG。
 - F 系列合并/归档未完成：CHG-F002、F007、F008、F009、F011、F012 均未完成 Feature 验收且主规格未建立，需验收通过并获授权后再合并/归档（ARCH-001–008 已归档）。
 
 ## 下一步入口
 
-当前下一目标：**G5-04 全接口复验（F012）**，见 `docs/goals.md`，启动需用户授权。
+当前下一目标：**G6-01 端到端**，见 `docs/goals.md`，启动需用户授权。
