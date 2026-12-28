@@ -220,6 +220,21 @@ public class MySqlCommandRepository implements CommandRepository, CommandOutcome
                     start_time=COALESCE(start_time,?),end_time=?
                 WHERE task_id=? AND point_id=?
                 """, resultJson, Timestamp.from(now), Timestamp.from(now), taskId, pointId);
+        JsonNode sample;
+        try {
+            sample = json.readTree(resultJson).path("sample");
+        } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
+            throw new IllegalArgumentException("Invalid point execution result",invalid);
+        }
+        if (sample.isNumber() && Double.isFinite(sample.asDouble()) && sample.asText().length() <= 512) {
+            jdbc.update("""
+                    INSERT INTO patrol_record(record_id,task_id,device_id,route_id,point_id,metric,value,result,detected_at)
+                    SELECT SHA2(CONCAT(JSON_ARRAY(task_id,?,'sample')),256),task_id,device_id,route_id,?,
+                           'sample',?,'COMPLETED',?
+                    FROM patrol_task WHERE task_id=?
+                    ON DUPLICATE KEY UPDATE record_id=patrol_record.record_id
+                    """,pointId,pointId,sample.asText(),Timestamp.from(now),taskId);
+        }
     }
 
     @Override

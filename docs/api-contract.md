@@ -133,6 +133,8 @@
 |---|---|---|
 | GET | `/patrol-records`，`/patrol-records/{recordId}` | 全角色 |
 
+列表支持可选 `taskId`、`deviceId`、`routeId`、`pointId`、`metric` 精确筛选及全局分页。可选 `start`、`end` 为 ISO-8601 时刻，时间范围包含起点、排除终点；排序按采集记录时间倒序，同时间按内部顺序倒序。详情仅按 `recordId` 查询，不存在返回 404。记录时间取平台完成采集点位时刻。
+
 ### 4.9 统计报表（F013，P1，不阻塞 P0）
 | 方法 | 路径 | 角色 |
 |---|---|---|

@@ -70,6 +70,8 @@ public class UserWebConfiguration {
                                 paths.matcher(HttpMethod.GET, "/api/v1/routes/**"),
                                 paths.matcher(HttpMethod.GET, "/api/v1/plans"),
                                 paths.matcher(HttpMethod.GET, "/api/v1/plans/**"),
+                                paths.matcher(HttpMethod.GET, "/api/v1/patrol-records"),
+                                paths.matcher(HttpMethod.GET, "/api/v1/patrol-records/{recordId}"),
                                 paths.matcher(HttpMethod.GET, "/api/v1/tasks"),
                                 paths.matcher(HttpMethod.GET, "/api/v1/tasks/**"),
                                 paths.matcher(HttpMethod.GET, "/api/v1/commands"),

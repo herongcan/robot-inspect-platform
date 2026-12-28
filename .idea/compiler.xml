@@ -6,23 +6,34 @@
         <sourceOutputDir name="target/generated-sources/annotations" />
         <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
         <outputRelativeToContentRoot value="true" />
-        <module name="rest-api" />
         <module name="common-security" />
         <module name="robot-simulator" />
-        <module name="robot-gateway" />
-        <module name="infrastructure-mqtt" />
+        <module name="alarm-application" />
+        <module name="websocket-api" />
+        <module name="patrol-application" />
+        <module name="infrastructure-redis" />
+        <module name="telemetry-application" />
         <module name="common-mq" />
         <module name="device-application" />
+        <module name="infrastructure-mysql" />
+        <module name="rest-api" />
+        <module name="infrastructure-telemetry" />
+        <module name="robot-gateway" />
+        <module name="infrastructure-mqtt" />
         <module name="common-web" />
         <module name="user-application" />
         <module name="robot-platform" />
+        <module name="robot-architecture" />
+        <module name="command-application" />
         <module name="common-core" />
-        <module name="infrastructure-mysql" />
+        <module name="uplink-api" />
       </profile>
     </annotationProcessing>
   </component>
   <component name="JavacSettings">
     <option name="ADDITIONAL_OPTIONS_OVERRIDE">
+      <module name="alarm-application" options="-parameters" />
+      <module name="command-application" options="-parameters" />
       <module name="common-core" options="-parameters" />
       <module name="common-mq" options="-parameters" />
       <module name="common-security" options="-parameters" />
@@ -30,11 +41,18 @@
       <module name="device-application" options="-parameters" />
       <module name="infrastructure-mqtt" options="-parameters" />
       <module name="infrastructure-mysql" options="-parameters" />
+      <module name="infrastructure-redis" options="-parameters" />
+      <module name="infrastructure-telemetry" options="-parameters" />
+      <module name="patrol-application" options="-parameters" />
       <module name="rest-api" options="-parameters" />
+      <module name="robot-architecture" options="-parameters" />
       <module name="robot-gateway" options="-parameters" />
       <module name="robot-platform" options="-parameters" />
       <module name="robot-simulator" options="-parameters" />
+      <module name="telemetry-application" options="-parameters" />
+      <module name="uplink-api" options="-parameters" />
       <module name="user-application" options="-parameters" />
+      <module name="websocket-api" options="-parameters" />
     </option>
   </component>
 </project>

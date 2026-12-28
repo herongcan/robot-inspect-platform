@@ -14,7 +14,8 @@ from broker_acceptance import BASE, PORT, Admin, Session, USERS, RULES
 class DispatchAcceptance(HeartbeatAcceptance):
     def test_dispatch(self):
         self.temp = Path(self.logs.name)
-        local = dict(line.split('=', 1) for line in (BASE/'runtime/local.env').read_text().splitlines())
+        local = dict(line.split('=', 1) for line in (BASE/'runtime/local.env').read_text().splitlines()
+                     if '=' in line and not line.lstrip().startswith('#'))
         broker = Admin()
         identity, password = 'gateway-'+secrets.token_hex(6), secrets.token_hex(25)
         self.sensitive = [password, local['REDIS_PASSWORD'], local['RABBITMQ_PASSWORD']]
@@ -33,6 +34,7 @@ class DispatchAcceptance(HeartbeatAcceptance):
                                 ROBOT_MQTT_STATE=str(self.temp/'gateway-state'))
         self.extra_env = dict(bus, ROBOT_DISPATCH_ENABLED='true', ROBOT_COMMAND_ACK_SECONDS='3',
                               EMQX_DASHBOARD_PASSWORD=local['EMQX_DASHBOARD_PASSWORD'],
+                              EMQX_API_PORT=os.getenv('EMQX_API_PORT','18083'),
                               SPRING_DATA_REDIS_PORT=os.getenv('REDIS_PORT', '16379'),
                               SPRING_DATA_REDIS_PASSWORD=local['REDIS_PASSWORD'])
         with self.app(self.secret) as self.origin:
@@ -113,11 +115,44 @@ class DispatchAcceptance(HeartbeatAcceptance):
                                          expected['deviceId'])
                         self.assertEqual(self.api('GET', 'tasks/'+task, self.token)['points'][0]['executionStatus'],
                                          'COMPLETED')
+                        listing = self.api('GET', 'patrol-records?taskId='+task+'&pageSize=1', self.token)
+                        self.assertEqual(listing['total'], 1)
+                        sample = listing['records'][0]
+                        self.assertEqual(sample['deviceId'], expected['deviceId'])
+                        self.assertEqual(sample['taskId'], task)
+                        self.assertEqual(sample['metric'], 'sample')
+                        self.assertEqual(float(sample['value']), float(self.sql(f"""SELECT JSON_EXTRACT(result,'$.sample')
+                            FROM patrol_task_point WHERE task_id='{task}'""")))
+                        self.assertEqual(self.api('GET','patrol-records/'+sample['recordId'],self.token), sample)
+                        from urllib.parse import urlencode
+                        start = urlencode(dict(taskId=task,start=sample['detectedAt']))
+                        end = urlencode(dict(taskId=task,end=sample['detectedAt']))
+                        self.assertEqual(self.api('GET','patrol-records?'+start,self.token)['total'],1)
+                        self.assertEqual(self.api('GET','patrol-records?'+end,self.token)['total'],0)
+                        self.api('GET','patrol-records?start=invalid',self.token,expected=400)
+                        self.api('GET','patrol-records/missing',self.token,expected=404)
+                        self.api('GET','patrol-records',None,expected=401)
                     self.assertEqual(self.sql('SELECT COUNT(*) FROM robot_task_occupancy'), '0')
+                    page = self.api('GET','patrol-records?pageSize=1',self.token)
+                    next_page = self.api('GET','patrol-records?pageSize=1&pageNum=2',self.token)
+                    self.assertEqual(page['total'],2)
+                    self.assertNotEqual(page['records'][0]['recordId'],next_page['records'][0]['recordId'])
+                    for role in ('OPERATOR','VIEWER'):
+                        self.sql(f"""INSERT INTO sys_user(user_id,username,password_hash,status)
+                            SELECT '{role}','{role}',password_hash,'ENABLED' FROM sys_user WHERE username='{self.admin}';
+                            INSERT INTO sys_user_role(user_id,role_id)
+                            SELECT '{role}',id FROM sys_role WHERE role_code='{role}'""")
+                        reader = self.login(role)
+                        self.assertEqual(self.api('GET','patrol-records',reader)['total'],2)
+                        self.api('GET','patrol-records/'+page['records'][0]['recordId'],reader)
                     uid = first['deviceId']
                     simulator('stop')
                     peer = Session(uid, uid, Path(first['secretFile']).read_text())
                     try:
+                        original = self.sql(f"SELECT command_id FROM device_command WHERE task_id='{tasks[0]}'")
+                        result = self.sql(f"SELECT execution_result FROM device_command WHERE command_id='{original}'")
+                        feedback = json.dumps(dict(commandId=original, deviceId=uid, result=json.loads(result)))
+                        self.assertEqual(peer.publish(f'robot/{uid}/command/result',feedback.encode())[0],64)
                         peer.subscribe(f'robot/{uid}/command')
                         competing = [self.post('tasks', dict(taskName='Competing patrol', routeId=routes[0]))['taskId']
                                      for _ in range(2)]
@@ -141,7 +176,9 @@ class DispatchAcceptance(HeartbeatAcceptance):
                     for task in competing:
                         self.eventually(lambda: self.api('GET', 'tasks/'+task, self.token)['taskStatus']
                                         == 'COMPLETED', 'pending or dispatched task was not recovered', seconds=35)
+                        self.assertEqual(self.api('GET','patrol-records?taskId='+task,self.token)['total'],1)
                     self.assertEqual(self.sql('SELECT COUNT(*) FROM robot_task_occupancy'), '0')
+                    self.assertEqual(self.api('GET','patrol-records?taskId='+tasks[0],self.token)['total'],1)
 
     def read_command(self, peer):
         peer.sock.settimeout(12)

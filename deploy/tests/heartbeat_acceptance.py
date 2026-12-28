@@ -72,8 +72,11 @@ class HeartbeatAcceptance(unittest.TestCase):
         with zipfile.ZipFile(ROOT/'robot-simulator/target/robot-simulator-0.1.0-SNAPSHOT.jar') as jar:
             jar.extractall(self.temp)
         boot = self.temp/'BOOT-INF'
-        process = subprocess.Popen([JAVA, '-cp', f'{boot}/classes:{boot}/lib/*',
-                                    BASE/'tests/HeartbeatScenario.java', config], stdin=subprocess.PIPE,
+        classpath = f'{boot}/classes:{boot}/lib/*'
+        subprocess.run([JAVA.with_name('javac'), '-cp', classpath, '-d', self.temp,
+                        BASE/'tests/HeartbeatScenario.java'], check=True, timeout=30)
+        process = subprocess.Popen([JAVA, '-cp', f'{self.temp}:{classpath}',
+                                    'HeartbeatScenario', config], stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, text=True)
         def command(action):
             if action:
