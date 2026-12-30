@@ -1,7 +1,0 @@
-/Users/herc/agentwork/robot-inspect-platform/robot-interfaces/uplink-api/src/main/java/com/robot/inspect/uplink/api/AlarmDelivery.java
-/Users/herc/agentwork/robot-inspect-platform/robot-interfaces/uplink-api/src/main/java/com/robot/inspect/uplink/api/CommandAuthorization.java
-/Users/herc/agentwork/robot-inspect-platform/robot-interfaces/uplink-api/src/main/java/com/robot/inspect/uplink/api/CommandDelivery.java
-/Users/herc/agentwork/robot-inspect-platform/robot-interfaces/uplink-api/src/main/java/com/robot/inspect/uplink/api/DispatchTicker.java
-/Users/herc/agentwork/robot-inspect-platform/robot-interfaces/uplink-api/src/main/java/com/robot/inspect/uplink/api/NormalizedUplinkConsumer.java
-/Users/herc/agentwork/robot-inspect-platform/robot-interfaces/uplink-api/src/main/java/com/robot/inspect/uplink/api/TelemetryDelivery.java
-/Users/herc/agentwork/robot-inspect-platform/robot-interfaces/uplink-api/src/main/java/com/robot/inspect/uplink/api/UplinkConsumer.java

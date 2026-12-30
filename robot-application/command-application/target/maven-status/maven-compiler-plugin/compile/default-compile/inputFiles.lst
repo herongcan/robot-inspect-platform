@@ -1,8 +1,0 @@
-/Users/herc/agentwork/robot-inspect-platform/robot-application/command-application/src/main/java/com/robot/inspect/command/application/CommandDispatcher.java
-/Users/herc/agentwork/robot-inspect-platform/robot-application/command-application/src/main/java/com/robot/inspect/command/application/CommandOutcomeRepository.java
-/Users/herc/agentwork/robot-inspect-platform/robot-application/command-application/src/main/java/com/robot/inspect/command/application/CommandOutcomes.java
-/Users/herc/agentwork/robot-inspect-platform/robot-application/command-application/src/main/java/com/robot/inspect/command/application/CommandRepository.java
-/Users/herc/agentwork/robot-inspect-platform/robot-application/command-application/src/main/java/com/robot/inspect/command/application/DefaultRobotDispatchStrategy.java
-/Users/herc/agentwork/robot-inspect-platform/robot-application/command-application/src/main/java/com/robot/inspect/command/application/DeviceCommands.java
-/Users/herc/agentwork/robot-inspect-platform/robot-application/command-application/src/main/java/com/robot/inspect/command/application/DispatchCoordinator.java
-/Users/herc/agentwork/robot-inspect-platform/robot-application/command-application/src/main/java/com/robot/inspect/command/application/DispatchPolicy.java

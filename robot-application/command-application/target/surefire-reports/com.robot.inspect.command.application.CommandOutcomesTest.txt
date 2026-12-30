@@ -1,4 +1,0 @@
--------------------------------------------------------------------------------
-Test set: com.robot.inspect.command.application.CommandOutcomesTest
--------------------------------------------------------------------------------
-Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.465 s -- in com.robot.inspect.command.application.CommandOutcomesTest

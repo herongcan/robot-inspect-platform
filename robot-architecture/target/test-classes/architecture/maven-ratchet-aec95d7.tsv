@@ -1,3 +1,0 @@
-# CHG-ARCH-001 historical architecture debt baseline aec95d7
-# Exact entries from the clean git export; delete rows only after the matching violation is removed.
-# Format: occurrences<TAB>rule|module|subject|member|target
