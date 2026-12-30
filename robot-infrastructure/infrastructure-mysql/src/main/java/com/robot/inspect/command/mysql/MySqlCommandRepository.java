@@ -135,6 +135,15 @@ public class MySqlCommandRepository implements CommandRepository, CommandOutcome
     }
 
     @Override
+    public long countTimeouts(boolean brokerAckPresent) {
+        Long value = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM device_command
+                WHERE command_status='TIMEOUT' AND (broker_ack_at IS NULL)<>?
+                """, Long.class, brokerAckPresent);
+        return value == null ? 0 : value;
+    }
+
+    @Override
     public long countCommands() {
         Long value = jdbc.queryForObject("SELECT COUNT(*) FROM device_command", Long.class);
         return value == null ? 0 : value;

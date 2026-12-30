@@ -1,0 +1,4 @@
+services:
+  emqx:
+    environment:
+      EMQX_MQTT__RETRY_INTERVAL: "3s"

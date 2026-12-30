@@ -29,6 +29,7 @@ class AlarmHandlingAcceptance(HeartbeatAcceptance):
                                 ROBOT_MQTT_CA=str(BASE/'runtime/tls/ca.pem'), MQTTS_PORT=str(PORT),
                                 ROBOT_MQTT_STATE=str(self.temp/'gateway-state'))
         self.extra_env = dict(bus, EMQX_DASHBOARD_PASSWORD=local['EMQX_DASHBOARD_PASSWORD'],
+                              EMQX_API_PORT=os.getenv('EMQX_API_PORT','18083'),
                               SPRING_DATA_REDIS_PORT=os.getenv('REDIS_PORT','16379'),
                               SPRING_DATA_REDIS_PASSWORD=local['REDIS_PASSWORD'])
         with self.app(self.secret) as self.origin:

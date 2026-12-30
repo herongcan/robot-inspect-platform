@@ -50,6 +50,17 @@ final class OutboxClaimScenario {
             String id = commands.create(original.deviceId(), user, "early-confirmation", body).commandId();
             var claim = commands.claim().orElseThrow();
             var outcomes = context.getBean(CommandOutcomes.class);
+            outcomes.feedback(new com.robot.inspect.common.mq.CommandFeedback(id, "other-device", 0,
+                    "ACK", java.util.Map.of()));
+            outcomes.feedback(new com.robot.inspect.common.mq.CommandFeedback(id, original.deviceId(), 1,
+                    "RESULT", java.util.Map.of("success", false)));
+            Integer unrelated = jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM device_command WHERE command_id=?
+                    AND (device_ack_at IS NOT NULL OR execution_result IS NOT NULL)
+                    """, Integer.class, id);
+            if (unrelated == null || unrelated != 0) {
+                throw new AssertionError("Feedback with mismatched device or credential applied to command");
+            }
             outcomes.feedback(new com.robot.inspect.common.mq.CommandFeedback(id, original.deviceId(), 0,
                     "RESULT", java.util.Map.of("success", true)));
             outcomes.feedback(new com.robot.inspect.common.mq.CommandFeedback(id, original.deviceId(), 0,

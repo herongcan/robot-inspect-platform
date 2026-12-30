@@ -182,6 +182,13 @@ public class MySqlAlarmRepository implements AlarmEvaluationRepository, AlarmHan
     }
 
     @Override
+    public long countActiveAlarms() {
+        Long value = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM alarm_record WHERE condition_status='ACTIVE'", Long.class);
+        return value == null ? 0 : value;
+    }
+
+    @Override
     public long countAlarms() {
         return jdbc.queryForObject("SELECT COUNT(*) FROM alarm_record", Long.class);
     }

@@ -63,6 +63,10 @@ public class AlarmManagementService {
                 .map(this::project).toList());
     }
 
+    public long activeAlarmCount() {
+        return repository.countActiveAlarms();
+    }
+
     public Map<String, Object> alarm(String id) {
         return repository.findAlarm(id).map(this::project).orElseThrow(() -> new AlarmRuleException(NOT_FOUND));
     }

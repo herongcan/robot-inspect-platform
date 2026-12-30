@@ -26,6 +26,8 @@ class TelemetryAcceptance(unittest.TestCase):
         local = dict(line.split('=', 1) for line in (ROOT/'deploy/runtime/local.env').read_text().splitlines()
                      if '=' in line)
         env.update(ROBOT_TELEMETRY_ENABLED='true',
+                   ROBOT_TELEMETRY_URL=os.getenv('ROBOT_TELEMETRY_URL',
+                                                 'http://127.0.0.1:' + os.getenv('TD_PORT', '16041') + '/rest/sql'),
                    ROBOT_ADMIN_USERNAME=self.admin, ROBOT_ADMIN_PASSWORD=self.secret,
                    SPRING_DATA_REDIS_PORT=os.getenv('REDIS_PORT', '16379'),
                    SPRING_DATA_REDIS_PASSWORD=local['REDIS_PASSWORD'],

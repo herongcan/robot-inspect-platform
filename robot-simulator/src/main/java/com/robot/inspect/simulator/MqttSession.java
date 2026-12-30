@@ -22,6 +22,7 @@ final class MqttSession implements AutoCloseable {
     private final SSLSocketFactory tls;
     private MqttClient client;
     private SequenceStore sequence;
+    private SimulatedCommands commands;
     private ScheduledExecutorService timer;
     private boolean telemetryOnly;
     private byte[] latest;
@@ -55,6 +56,7 @@ final class MqttSession implements AutoCloseable {
         }
         try {
             sequence = SequenceStore.open(config.stateDirectory(), device.deviceId());
+            commands = new SimulatedCommands(config, device, sequence, fullUplink());
             client = new MqttClient(config.brokerUri(), device.deviceId(), new MemoryPersistence());
             client.setTimeToWait(OPERATION_MILLIS);
             connect();
@@ -95,17 +97,17 @@ final class MqttSession implements AutoCloseable {
 
     private void subscribeCommands() throws IOException, MqttException {
         var transport = client;
-        var commands = new SimulatedCommands(config, device, sequence, fullUplink());
+        var commandHandler = commands;
         int[] granted = transport.subscribeWithResponse("robot/" + device.deviceId() + "/command", 1,
                 (topic, message) -> {
                     if (!message.isRetained()) {
-                        commands.receive(transport, message.getPayload());
+                        commandHandler.receive(transport, message.getPayload());
                     }
                 }).getGrantedQos();
         if (granted.length != 1 || granted[0] != 1) {
             throw new IllegalStateException("Command subscription denied");
         }
-        commands.resume(transport);
+        commandHandler.resume(transport);
     }
 
     private synchronized void tick(ScheduledExecutorService source) {
@@ -119,7 +121,8 @@ final class MqttSession implements AutoCloseable {
             }
             publish();
         } catch (MqttException transientFailure) {
-            LOG.log(System.Logger.Level.WARNING, "MQTT temporarily unavailable deviceId={0}", device.deviceId());
+            LOG.log(System.Logger.Level.WARNING, "MQTT temporarily unavailable deviceId={0} code={1} message={2}",
+                    device.deviceId(), transientFailure.getReasonCode(), transientFailure.getMessage());
         } catch (IOException | RuntimeException failure) {
             LOG.log(System.Logger.Level.ERROR, "Heartbeat stopped deviceId={0} error={1}",
                     device.deviceId(), failure.getClass().getSimpleName());
@@ -186,6 +189,7 @@ final class MqttSession implements AutoCloseable {
             }
             client = null;
         }
+        commands = null;
         if (sequence != null) {
             try {
                 sequence.close();

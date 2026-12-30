@@ -33,7 +33,8 @@ public class NormalizedUplinkConsumer {
         return QueueBuilder.durable(Uplink.NORMALIZED + ".dead").build();
     }
 
-    @RabbitListener(queues = Uplink.NORMALIZED)
+    // Bounded parallel consumption; idempotency is guaranteed by the unique receipt key.
+    @RabbitListener(queues = Uplink.NORMALIZED, concurrency = "${robot.uplink.normalized.concurrency:16}")
     public void consume(byte[] body) throws java.io.IOException {
         Uplink uplink = json.readValue(body, Uplink.class);
         receipts.record(uplink.deviceId(), uplink.messageId(), uplink.messageType());

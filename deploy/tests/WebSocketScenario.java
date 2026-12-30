@@ -7,6 +7,7 @@ import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.net.http.WebSocketHandshakeException;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -55,6 +56,15 @@ final class WebSocketScenario {
             assertEvent(listener,"STATUS",A);
             publish(rabbit,json,com.robot.inspect.common.mq.Uplink.LIVE,A,"TELEMETRY",Map.of("batteryLevel",80));
             assertEvent(listener,"TELEMETRY",A);
+            for (int battery : List.of(81, 82, 83)) {
+                publish(rabbit,json,com.robot.inspect.common.mq.Uplink.LIVE,A,"TELEMETRY",Map.of("batteryLevel",battery));
+            }
+            for (int battery : List.of(81, 82, 83)) {
+                String frame = assertEvent(listener,"TELEMETRY",A);
+                if (json.readTree(frame).path("data").path("batteryLevel").asInt() != battery) {
+                    throw new AssertionError("Same-device live events arrived out of order");
+                }
+            }
             jdbc.update("""
                     INSERT INTO alarm_rule(rule_id,rule_name,metric,operator,threshold,duration_seconds,
                     alarm_level,enabled) VALUES('live-rule','Live','batteryLevel','GTE',70,0,'WARN',TRUE)
@@ -114,6 +124,10 @@ final class WebSocketScenario {
                                 com.fasterxml.jackson.databind.ObjectMapper json,String queue,String device,String type,
                                 Map<String,Object> payload) throws Exception {
         long now=System.currentTimeMillis();
+        if (com.robot.inspect.common.mq.Uplink.LIVE.equals(queue)) {
+            queue = com.robot.inspect.common.mq.LiveQueues.destination(
+                    Boolean.parseBoolean(System.getenv("ROBOT_WEBSOCKET_PARTITIONED")), device);
+        }
         rabbit.convertAndSend(queue,json.writeValueAsBytes(new com.robot.inspect.common.mq.Uplink(
                 java.util.UUID.randomUUID().toString(),device,type,now,now,"trace","1.0",payload,"MQTT_VENDOR_A",1,now)));
     }
@@ -135,10 +149,11 @@ final class WebSocketScenario {
         throw new AssertionError("Expected handshake rejection "+status);
     }
 
-    private static void assertEvent(Listener listener,String type,String device) throws Exception {
+    private static String assertEvent(Listener listener,String type,String device) throws Exception {
         String message=listener.messages.poll(8,TimeUnit.SECONDS);
         if(message==null || !message.contains("\"type\":\""+type+"\"")
                 || !message.contains("\"deviceId\":\""+device+"\"")) throw new AssertionError("Missing or misrouted "+type);
+        return message;
     }
 
     private static final class Listener implements WebSocket.Listener {

@@ -24,5 +24,7 @@ public interface AlarmRuleRepository {
 
     long countAlarms();
 
+    long countActiveAlarms();
+
     List<Map<String, Object>> listAlarms(int limit, long offset);
 }

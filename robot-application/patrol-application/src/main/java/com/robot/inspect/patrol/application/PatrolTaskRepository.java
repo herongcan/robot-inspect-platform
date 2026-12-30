@@ -41,6 +41,8 @@ public interface PatrolTaskRepository {
 
     long countTasks();
 
+    long countTasksByStatus(String status);
+
     List<String> listTaskIds(int limit, long offset);
 
     Optional<TaskRow> findTask(String taskId);

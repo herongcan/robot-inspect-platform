@@ -26,7 +26,8 @@ from broker_acceptance import Admin, Session, USERS, RULES, BASE, ENDPOINT
 class FaultRule:
     """One ordered fault/observation rule for the local management relay."""
 
-    def __init__(self, methods, contains, status=None, times=None, gate=None, arrived=None, wait_timeout=60):
+    def __init__(self, methods, contains, status=None, times=None, gate=None, arrived=None, wait_timeout=60,
+                 reply_gate=None):
         self.methods = (methods,) if isinstance(methods, str) else tuple(methods)
         self.contains = contains
         self.status = status
@@ -34,6 +35,7 @@ class FaultRule:
         self.gate = gate
         self.arrived = arrived
         self.wait_timeout = wait_timeout
+        self.reply_gate = reply_gate
         self.hits = 0
         self.forwarded = 0
         self.outcomes = []
@@ -121,6 +123,8 @@ class ManagementFaults(BaseHTTPRequestHandler):
                 rule.outcomes.append(status)
             if '/authentication/' in path and method in ('POST', 'PUT') and status < 300:
                 server.writes += 1
+        if rule is not None and rule.reply_gate is not None:
+            rule.reply_gate.wait(timeout=rule.wait_timeout)
         self.respond(status, data)
 
     do_POST = do_PUT = do_DELETE = do_GET = relay
@@ -189,8 +193,9 @@ class DeviceAcceptance(unittest.TestCase):
     def post(self, path, body=None, key=None, status=200):
         return self.api('POST', path, self.token, body, key, status)
 
-    def add_rule(self, method, contains, status=None, times=None, gate=None, arrived=None, wait_timeout=60):
-        rule = FaultRule(method, contains, status, times, gate, arrived, wait_timeout)
+    def add_rule(self, method, contains, status=None, times=None, gate=None, arrived=None, wait_timeout=60,
+                 reply_gate=None):
+        rule = FaultRule(method, contains, status, times, gate, arrived, wait_timeout, reply_gate)
         with self.proxy.lock:
             self.proxy.rules.insert(0, rule)
         return rule
@@ -202,6 +207,8 @@ class DeviceAcceptance(unittest.TestCase):
         for rule in rules:
             if rule.gate is not None:
                 rule.gate.set()
+            if rule.reply_gate is not None:
+                rule.reply_gate.set()
 
     def wait_sql(self, query, expected, timeout=75, interval=0.5):
         deadline = time.monotonic()+timeout
@@ -271,7 +278,7 @@ class DeviceAcceptance(unittest.TestCase):
                 if not str(error).endswith('returned 404'):
                     raise
 
-    def test_devices(self):
+    def start_management_proxy(self):
         self.sensitive = []
         self.assertEqual(self.sql('SELECT 1'), '1')
         env = dict(line.split('=', 1) for line in (BASE/'runtime/local.env').read_text().splitlines() if '=' in line)
@@ -294,6 +301,84 @@ class DeviceAcceptance(unittest.TestCase):
         self.extra_env = {'ROBOT_EMQX_URL': 'http://127.0.0.1:'+str(proxy.server_port),
                           'EMQX_DASHBOARD_PASSWORD': env['EMQX_DASHBOARD_PASSWORD']}
         self.sensitive.append(env['EMQX_DASHBOARD_PASSWORD'])
+        return proxy
+
+    def test_process_crash_after_broker_write(self):
+        self.start_management_proxy()
+        processes = []
+        release = Event()
+        with self.app(self.secret, on_ready=processes.append) as self.origin:
+            self.token = self.login(self.admin)
+            issued = self.register('crash-after-broker-write')
+            uid = issued['deviceId']
+            rule = self.add_rule('PUT', '/authentication/password_based:built_in_database/users/'+uid,
+                                 times=1, reply_gate=release)
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending = pool.submit(self.raw_api, 'POST', f'devices/{uid}/credential/rotate',
+                                      self.token, None, secrets.token_hex(16))
+                try:
+                    self.wait_until(lambda: rule.forwarded == 1, 'Broker did not complete credential write')
+                    self.assertLess(rule.outcomes[0], 300)
+                    op = self.op_id(uid)
+                    self.assertRegex(op, r'^[A-Za-z0-9-]+$')
+                    self.assertEqual('IN_FLIGHT', self.sql(f"""SELECT phase FROM device_access_operation
+                        WHERE operation_id='{op}'"""))
+                    self.assertEqual(str(issued['credentialVersion']), self.sql(
+                        f"SELECT credential_version FROM robot_device WHERE device_id='{uid}'"))
+                    processes[0].kill()
+                    processes[0].wait(timeout=10)
+                finally:
+                    release.set()
+                with self.assertRaises((OSError, EOFError)):
+                    pending.result(timeout=10)
+        self.sql(f"UPDATE device_access_operation SET next_attempt_at=UTC_TIMESTAMP(3) WHERE operation_id='{op}'")
+        with self.app() as self.origin:
+            self.wait_sql(f"SELECT phase FROM device_access_operation WHERE operation_id='{op}'", 'MANUAL')
+            self.assertTrue(self.absent(uid))
+            self.assertEqual('QUARANTINED', self.sql(
+                f"SELECT credential_status FROM robot_device WHERE device_id='{uid}'"))
+            self.assertEqual('1:1:1', self.sql(f"""SELECT CONCAT(COUNT(DISTINCT actor_id), ':',
+                COUNT(DISTINCT trace_id), ':', SUM(stage='COMPENSATION' AND outcome='UNKNOWN'))
+                FROM sys_audit_log WHERE operation_id='{op}' AND target_id='{uid}'"""))
+
+    def test_successful_device_management_is_correlated_to_http_requests(self):
+        self.start_management_proxy()
+        with self.app(self.secret) as self.origin:
+            self.token = self.login(self.admin)
+            actor = self.api('GET', 'auth/me', self.token)['userId']
+            request = dict(deviceName='audit-link', deviceType='WHEEL', manufacturer='fixture', model='audit',
+                           protocolType='MQTT_VENDOR_A', protocolVersion='1.0')
+            uid = None
+            actions = (
+                ('POST', '', 'REGISTER_DEVICE'),
+                ('PUT', '', 'EDIT_DEVICE'),
+                ('POST', '/credential/rotate', 'ROTATE_CREDENTIAL'),
+                ('POST', '/credential/revoke', 'REVOKE_CREDENTIAL'),
+                ('POST', '/disable', 'DISABLE_DEVICE'),
+                ('POST', '/enable', 'ENABLE_DEVICE'),
+            )
+            for method, suffix, action in actions:
+                body = request if uid is None else None
+                if method == 'PUT':
+                    current = self.api('GET', f'devices/{uid}', self.token)
+                    body = dict(deviceName='audit-edited', version=current['version'])
+                path = 'devices' if uid is None else f'devices/{uid}{suffix}'
+                status, raw, trace = self.raw_api(method, path, self.token, body, secrets.token_hex(16))
+                self.assertEqual(status, 200, action)
+                data = json.loads(raw)['data']
+                if uid is None:
+                    uid = data['deviceId']
+                if action in ('REGISTER_DEVICE', 'ROTATE_CREDENTIAL'):
+                    self.sensitive.append(data['deviceSecret'])
+                self.assertRegex(uid, r'^rb-[0-9a-f]{32}$')
+                self.assertRegex(trace, r'^[A-Za-z0-9-]+$')
+                self.assertEqual('1', self.sql(f"""SELECT COUNT(*) FROM sys_audit_log
+                    WHERE target_id='{uid}' AND target_type='DEVICE' AND actor_id='{actor}'
+                    AND action_code='{action}' AND trace_id='{trace}' AND outcome='SUCCESS'"""))
+            self.verify_secret_hygiene()
+
+    def test_devices(self):
+        proxy = self.start_management_proxy()
         with self.app(self.secret) as self.origin:
             self.token = self.login(self.admin)
             data = dict(deviceName='robot-test', deviceType='WHEEL', manufacturer='lab', model='A1',
@@ -413,6 +498,7 @@ class DeviceAcceptance(unittest.TestCase):
         self.fail('Active broker artifacts remain after reconciliation')
 
     def check_faults(self, proxy, data, second, control, uid, rotation, final):
+        self.verify_audit_write_failures(data)
         before = proxy.writes
         proxy.mode = 'offline'
         self.post('devices', data, secrets.token_hex(16), 500)
@@ -447,6 +533,47 @@ class DeviceAcceptance(unittest.TestCase):
         other = second['deviceId']
         proxy.mode = 'offline'
         self.post('devices/'+other+'/disable', status=500)
+
+    def verify_audit_write_failures(self, data):
+        def audit_ddl(statement):
+            auth_acceptance.docker('exec', '-i', self.cid, 'sh', '-c',
+                                   'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -h127.0.0.1 -uroot -NB robot_inspect',
+                                   sql=statement + ';\n')
+
+        audit_ddl("""CREATE TRIGGER reject_device_audit BEFORE INSERT ON sys_audit_log FOR EACH ROW
+                    SET NEW.stage = IF(NEW.action_code='REGISTER_DEVICE' AND NEW.stage='INTENT', NULL, NEW.stage)""")
+        try:
+            writes = self.proxy.writes
+            self.post('devices', {**data, 'deviceName': 'audit-intent-outage'}, secrets.token_hex(16), 500)
+            self.assertEqual(writes, self.proxy.writes)
+            self.assertEqual('0', self.sql(
+                "SELECT COUNT(*) FROM robot_device WHERE device_name='audit-intent-outage'"))
+        finally:
+            audit_ddl('DROP TRIGGER reject_device_audit')
+
+        audit_ddl("""CREATE TRIGGER reject_device_audit BEFORE INSERT ON sys_audit_log FOR EACH ROW
+                    SET NEW.stage = IF(NEW.action_code='REGISTER_DEVICE' AND NEW.stage='RESULT'
+                                       AND NEW.outcome='SUCCESS', NULL, NEW.stage)""")
+        try:
+            writes = self.proxy.writes
+            status, body, trace = self.raw_api(
+                'POST', 'devices', self.token, {**data, 'deviceName': 'audit-result-outage'}, secrets.token_hex(16))
+            self.assertEqual(status, 500)
+            self.assertEqual(json.loads(body)['traceId'], trace)
+            self.assertIsNone(json.loads(body)['data'])
+            self.assertRegex(trace, r'^[A-Za-z0-9-]+$')
+            self.assertGreater(self.proxy.writes, writes)
+            target = self.sql("SELECT device_id FROM robot_device WHERE device_name='audit-result-outage'")
+            self.assertRegex(target, r'^rb-[0-9a-f]{32}$')
+            self.await_block(target)
+            records = self.sql(f"""SELECT stage, outcome FROM sys_audit_log
+                WHERE trace_id='{trace}' AND target_id='{target}' AND actor_id IS NOT NULL
+                AND action_code='REGISTER_DEVICE' ORDER BY id""").splitlines()
+            self.assertIn('INTENT\tPENDING', records)
+            self.assertIn('RESULT\tFAILED', records)
+            self.assertIn('COMPENSATION\tSUCCESS', records)
+        finally:
+            audit_ddl('DROP TRIGGER reject_device_audit')
 
     def verify_recovery(self, second, control):
         other = second['deviceId']

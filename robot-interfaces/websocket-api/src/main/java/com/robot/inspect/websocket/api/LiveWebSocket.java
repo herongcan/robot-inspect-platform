@@ -40,6 +40,7 @@ public class LiveWebSocket extends TextWebSocketHandler {
         this.slots = new Semaphore(maxSessions);
         this.buffer = buffer;
         this.overloaded = metrics.counter("robot.websocket.overloaded");
+        metrics.gauge("robot.websocket.connections", clients, ConcurrentHashMap::size);
     }
 
     @Override

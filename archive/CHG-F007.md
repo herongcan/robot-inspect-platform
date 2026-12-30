@@ -1,6 +1,7 @@
 # CHG-F007 遥测上行与存储
 
-主规格 `specs/F007-telemetry.md`。基线 新建。当前阶段 开发中。优先级 P0。负责 Agent D（本轮单 Agent）。
+> 已按单站单平台实例 MVP 合并并归档。生效规格见 [F007 v1](../specs/F007-telemetry.md)，验收及生产上线前置条件见 [G6-03](../docs/g6-03-acceptance.md)。以下保留变更和验收记录。
+主规格 `specs/F007-telemetry.md`。基线 新建。当前阶段 已按 MVP 合并归档。优先级 P0。负责 Agent D（本轮单 Agent）。
 
 ## 变更范围
 
@@ -19,16 +20,20 @@
 
 - Java/Spring 与微服务稳定性技能已核对。沿用协议策略注册表，不新增进程。完整模式用 `ROBOT_UPLINK_FULL=true` 显式启用。
 - RabbitMQ 独立队列和独立监听容器承担消息确认、有限重试及死信；收到发布确认才完成 QoS 1 上行处理。V11 的唯一键承担收据幂等，不持久化遥测正文。
-- 停用完整模式可回退到既有接入，保留 V11 和消息记录。收据留存及容量评估不在本轮。
+- 停用完整模式可回退到既有接入，保留 V11 和消息记录。MVP 保留收据。生产规模存量和收据淘汰及边界去重列为生产上线前置条件。
 
 ## 实现计划（Tasks）
 
-- [ ] T01 六类消息入口和可靠交付 → 文件：`robot-gateway/`、`robot-platform/`、`robot-simulator/` ｜ 覆盖：AC-01、AC-02 ｜ 先写失败测试：`FullUplinkTest`。
+- [x] T01 六类消息入口和可靠交付 → 文件：`robot-gateway/`、`robot-platform/`、`robot-simulator/` ｜ 覆盖：AC-01、AC-02 ｜ 先写失败测试：`FullUplinkTest`。
 - [x] T02 遥测存储与查询 ｜ 依赖：G4-02 ｜ 覆盖：AC-03。真实反例与结果见 `TelemetryScenario.java` 和 [progress-history.md](../archive/progress-history.md) 的 G4-02 交接。
 
 - G4-02：新增独立遥测队列，批量写入 TDengine，成功后原子更新 Redis 最新值。原上行与调度所需的 MySQL 电量投影保持兼容。历史按 UTC 左闭右开时间范围，支持窗口聚合。以设备与采样时间标识同一时序点；相同帧重投幂等。
 - Redis 键按设备与指标隔离，比较凭证代次、序号和时间戳；拒绝旧帧时不续 TTL。历史正文存 TDengine。
 
-同一设备、指标和事件毫秒是 TDengine 时序点身份。同一时点的不同值按 TDengine 同键覆盖，历史不承诺保留两份采集。Redis 以凭证代次和水位判新，键到期后无内存回源。环境指标每个编码独立子表。RabbitMQ 批量监听最多 32 条，完成真实写入后返回；MySQL 只保留前序业务投影和去重元数据。生产量级与完整故障矩阵留后续总验收。
+同一设备、指标和事件毫秒是 TDengine 时序点身份。同一时点的不同值按 TDengine 同键覆盖，历史不承诺保留两份采集。Redis 以凭证代次和水位判新，键到期后无内存回源。环境指标每个编码独立子表。RabbitMQ 批量监听最多 32 条，完成真实写入后返回；MySQL 只保留前序业务投影和去重元数据。[G6-02 故障矩阵](../deploy/README.md#g6-02--故障恢复) 复验乱序时 Redis 最新遥测值保持 77。G6-03 的 `telemetry_acceptance.py` 复验 Redis 与 TDengine 历史查询，死信沿用前序证据。单站持续和突发吞吐及 TDengine 样本对账通过；双网关混合突发启用 4 个遥测批消费者后，遥测采样峰值为 0，全部落库专项通过，G6-03 按 MVP 口径收口，生产规模存量及收据淘汰仍须上线前验证。见 [总验收](../docs/g6-03-acceptance.md#单站生产容量验收线)。
 
 涉及文件及证据见 [progress-history.md](../archive/progress-history.md) 的 G4-02 交接。
+
+## 当前交接
+
+- MVP 交接：AC-01–03 的双格式六类、重投与死信、Redis 水位及 TDengine 样本已有证据。生产规模存量和收据淘汰属于生产上线前置条件。 见 [总验收](../docs/g6-03-acceptance.md)。等待单独合并授权。

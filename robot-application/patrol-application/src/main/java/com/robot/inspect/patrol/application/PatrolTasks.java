@@ -55,6 +55,10 @@ public class PatrolTasks {
                 .stream().map(id -> plan(id, false)).toList());
     }
 
+    public long taskCount(String status) {
+        return repository.countTasksByStatus(status);
+    }
+
     public PageResult<Task> tasks(PageRequest page) {
         return new PageResult<>(repository.countTasks(), repository.listTaskIds(page.pageSize(), page.offset())
                 .stream().map(this::task).toList());

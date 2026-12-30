@@ -32,7 +32,8 @@ public class AlarmDelivery {
         return QueueBuilder.durable(Uplink.ALARM+".dead").build();
     }
 
-    @RabbitListener(queues=Uplink.ALARM)
+    // Bounded parallel consumption; AlarmEngine locks per-device rows and enforces active-alarm uniqueness.
+    @RabbitListener(queues=Uplink.ALARM, concurrency="${robot.uplink.alarm.concurrency:4}")
     public void consume(byte[] body) throws java.io.IOException {
         engine.accept(json.readValue(body,Uplink.class));
     }

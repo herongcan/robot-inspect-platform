@@ -51,7 +51,7 @@
 ### 架构门禁与真实依赖联验（仓库实测）
 
 - 架构门禁：`mvn -pl robot-architecture -am test`（含字节码与 Maven 依赖门禁、循环依赖检查）。
-- 真实依赖联验：`python3 -B deploy/tests/<name>_acceptance.py -v`，按目标选用；现有脚本：`auth`、`user_management`、`telemetry`、`uplink`、`alarm`、`alarm_handling`、`dispatch`、`command`、`device`、`patrol`、`broker`、`heartbeat`、`simulator`（网关相关加 `--gateway`）、`websocket`。
+- 真实依赖联验：`python3 -B deploy/tests/<name>_acceptance.py -v`，按目标选用；现有脚本：`auth`、`user_management`、`telemetry`、`uplink`、`alarm`、`alarm_handling`、`dispatch`、`command`、`device`、`patrol`、`broker`、`heartbeat`、`simulator`（网关相关加 `--gateway`）、`websocket`、`migration`、`capacity`。
 - 首次使用具体脚本或参数前按 `deploy/README.md` 核对；新增脚本后在本节原位补充名称，不重复探索。
 
 ### 环境相关补充参数（按当前环境决定，不是项目标准命令）

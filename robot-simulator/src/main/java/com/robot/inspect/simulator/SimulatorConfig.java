@@ -86,14 +86,23 @@ public record SimulatorConfig(String brokerUri, Path caFile, Path stateDirectory
         return tls.getSocketFactory();
     }
 
-    public record Device(String deviceId, HeartbeatProtocol protocolType, Path secretFile) {
+    public record Device(String deviceId, HeartbeatProtocol protocolType, Path secretFile, String failPointId,
+                         boolean suppressFirstAck, int firstAckDelayMillis) {
         private static final Set<PosixFilePermission> OWNER_ONLY = Set.of(OWNER_READ, OWNER_WRITE);
         private static final int MAX_SECRET_BYTES = 65535;
 
+        public Device(String deviceId, HeartbeatProtocol protocolType, Path secretFile) {
+            this(deviceId, protocolType, secretFile, null, false, 0);
+        }
+
         public Device {
             if (deviceId == null || deviceId.isBlank() || deviceId.matches("(?s).*[+#/\\p{Cntrl}].*")
-                    || protocolType == null || secretFile == null) {
+                    || protocolType == null || secretFile == null || (failPointId != null && failPointId.isBlank())) {
                 throw new IllegalArgumentException("Invalid device settings");
+            }
+            if (firstAckDelayMillis < 0 || firstAckDelayMillis > 10_000
+                    || (suppressFirstAck && firstAckDelayMillis > 0)) {
+                throw new IllegalArgumentException("Invalid first command ACK fault");
             }
         }
 

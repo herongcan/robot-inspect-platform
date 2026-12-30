@@ -65,6 +65,11 @@ class AlarmManagementServiceTest {
         var invalidPage = assertThrows(AlarmRuleException.class, () -> service.rules(0, 20));
         assertEquals(AlarmRuleException.Kind.BAD_REQUEST, invalidPage.kind());
 
+        assertEquals(0, service.activeAlarmCount());
+        var active = FakeRepository.row("alarm_record", "alarm_id", "alarm-1");
+        active.put("condition_status", "ACTIVE");
+        repository.alarm = Optional.of(active);
+        assertEquals(1, service.activeAlarmCount());
         repository.alarm = Optional.empty();
         var missing = assertThrows(AlarmRuleException.class, () -> service.alarm("missing"));
         assertEquals(AlarmRuleException.Kind.NOT_FOUND, missing.kind());
@@ -115,6 +120,11 @@ class AlarmManagementServiceTest {
         @Override
         public Optional<Map<String, Object>> findAlarm(String alarmId) {
             return alarm;
+        }
+
+        @Override
+        public long countActiveAlarms() {
+            return alarm.filter(value -> "ACTIVE".equals(value.get("condition_status"))).isPresent() ? 1 : 0;
         }
 
         @Override

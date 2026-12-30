@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.robot.inspect.common.mq.CommandDispatch;
 import com.robot.inspect.common.mq.CommandFeedback;
 import com.robot.inspect.common.mq.Uplink;
+import com.robot.inspect.common.mq.LiveQueues;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PreDestroy;
 import org.eclipse.paho.client.mqttv3.*;
@@ -28,6 +29,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.cert.CertificateFactory;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 @Component
@@ -39,9 +42,17 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
     private final ObjectMapper json;
     private final MeterRegistry metrics;
     private final Environment env;
+    private final IngressDispatcher dispatcher;
+    private final String[] topics;
+    private final ScheduledExecutorService subscriptions = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().daemon().name("mqtt-subscribe-", 0).factory());
     private MqttClient client;
+    private MqttConnectOptions connectOptions;
     private Path directory;
     private volatile boolean subscribed;
+    private volatile boolean stopping;
+    private volatile long sessionGeneration;
+    private volatile boolean resetting;
 
     String publishCommand(CommandDispatch command) throws Exception {
         if (command.deviceId() == null || !command.deviceId().matches("rb-[0-9a-f]{32}")
@@ -87,6 +98,11 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
         this.json = json;
         this.metrics = metrics;
         this.env = env;
+        this.topics = subscriptionTopics(env);
+        int shards = env.getProperty("robot.ingress.shards", Integer.class, 24);
+        int queueCapacity = env.getProperty("robot.ingress.queue.capacity", Integer.class, 256);
+        int batchSize = env.getProperty("robot.ingress.batch.size", Integer.class, 24);
+        this.dispatcher = new IngressDispatcher(shards, queueCapacity, batchSize, metrics);
     }
 
     @Override
@@ -109,23 +125,44 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
         options.setAutomaticReconnect(true);
         options.setUserName(env.getRequiredProperty("ROBOT_MQTT_USER"));
         options.setPassword(env.getRequiredProperty("ROBOT_MQTT_PASSWORD").toCharArray());
+        connectOptions = options;
         String uri = "ssl://" + env.getProperty("ROBOT_MQTT_HOST", "localhost") + ":" + env.getProperty("MQTTS_PORT", "18883");
         directory = Files.createDirectories(Path.of(env.getRequiredProperty("ROBOT_MQTT_STATE")));
         client = new MqttClient(uri, options.getUserName(), new MemoryPersistence());
         client.setTimeToWait(10000);
+        client.setManualAcks(true);
         client.setCallback(this);
         metrics.gauge("robot.mqtt.connected", client, connection -> connection.isConnected() ? 1 : 0);
         client.connect(options);
         subscribe();
     }
 
-    private void subscribe() throws MqttException {
-        String[] topics = env.getProperty("robot.uplink.full", Boolean.class, false)
-                ? java.util.Arrays.stream(DeviceMessage.MessageType.values()).map(type -> "robot/+/" + type.suffix)
+    static String[] subscriptionTopics(Environment env) {
+        boolean commands = env.getProperty("robot.command.enabled", Boolean.class, false);
+        String owned = env.getProperty("ROBOT_MQTT_DEVICE_IDS");
+        if (owned != null && commands) {
+            throw new IllegalArgumentException("Explicit MQTT device routing requires uplink-only gateway mode");
+        }
+        String[] devices = owned == null ? new String[]{"+"} : owned.split(",", -1);
+        if (owned != null) {
+            var seen = new java.util.HashSet<String>();
+            for (String device : devices) {
+                if (!device.matches("rb-[0-9a-f]{32}") || !seen.add(device)) {
+                    throw new IllegalArgumentException("Invalid MQTT device ownership list");
+                }
+            }
+        }
+        String[] suffixes = env.getProperty("robot.uplink.full", Boolean.class, false)
+                ? java.util.Arrays.stream(DeviceMessage.MessageType.values()).map(type -> type.suffix)
                     .toArray(String[]::new)
-                : env.getProperty("robot.command.enabled", Boolean.class, false)
-                ? new String[]{"robot/+/heartbeat", "robot/+/telemetry", "robot/+/command/ack", "robot/+/command/result"}
-                : new String[]{"robot/+/heartbeat", "robot/+/telemetry"};
+                : commands ? new String[]{"heartbeat", "telemetry", "command/ack", "command/result"}
+                : new String[]{"heartbeat", "telemetry"};
+        return java.util.Arrays.stream(devices)
+                .flatMap(device -> java.util.Arrays.stream(suffixes).map(suffix -> "robot/" + device + "/" + suffix))
+                .toArray(String[]::new);
+    }
+
+    private void subscribe() throws MqttException {
         int[] qos = new int[topics.length];
         java.util.Arrays.fill(qos, 1);
         int[] granted = client.subscribeWithResponse(topics, qos).getGrantedQos();
@@ -138,37 +175,122 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
     @Override
     public void connectComplete(boolean reconnect, String uri) {
         if (reconnect) {
-            try {
-                subscribe();
-            } catch (MqttException | IllegalStateException failure) {
-                LOG.error("MQTT resubscription failed");
-                metrics.counter("robot.mqtt.subscription.failures").increment();
+            subscribed = false;
+            scheduleSubscribe(0);
+        }
+    }
+
+    private void scheduleSubscribe(long delayMillis) {
+        if (stopping) return;
+        subscriptions.schedule(this::attemptSubscribe, delayMillis, TimeUnit.MILLISECONDS);
+    }
+
+    private void attemptSubscribe() {
+        if (stopping || subscribed || client == null || !client.isConnected()) return;
+        try {
+            subscribe();
+        } catch (MqttException | IllegalStateException failure) {
+            LOG.error("MQTT resubscription failed error={}", failure.getClass().getSimpleName());
+            metrics.counter("robot.mqtt.subscription.failures").increment();
+            if (!stopping && client.isConnected()) {
+                scheduleSubscribe(1000);
             }
         }
     }
 
     @Override
     public void messageArrived(String topic, MqttMessage packet) throws Exception {
+        if (resetting || stopping) return;
+        long generation = sessionGeneration;
+        metrics.counter("robot.ingress.received").increment();
         long received = System.currentTimeMillis();
         String[] parts = topic.split("/", -1);
         boolean feedback = parts.length == 4 && "command".equals(parts[2])
                 && ("ack".equals(parts[3]) || "result".equals(parts[3]));
         if (packet.isRetained() || (parts.length != 3 && !feedback) || !parts[1].matches("rb-[0-9a-f]{32}")) {
             metrics.counter("robot.ingress.rejected").increment();
+            acknowledge("invalid", packet.getId(), packet.getQos(), null, System.nanoTime(), generation);
             return;
         }
         String id = parts[1];
+        String suffix = feedback ? parts[3] : null;
+        int packetId = packet.getId();
+        int qos = packet.getQos();
+        long arrived = System.nanoTime();
+        // Manual ACK keeps the callback thread pipelining while PUBACK stays behind
+        // RabbitMQ publication confirms. A failed delivery is left unacknowledged for MQTT redelivery.
+        dispatcher.submit(id, () -> {
+            if (generation == sessionGeneration && !resetting) {
+                deliver(topic, packet, received, id, feedback, suffix);
+            }
+        }).whenComplete((ignored, failure) -> acknowledge(id, packetId, qos, failure, arrived, generation));
+    }
+
+    private synchronized void acknowledge(String id, int packetId, int qos, Throwable failure, long arrived,
+                                          long generation) {
+        if (stopping || resetting || generation != sessionGeneration) return;
+        if (failure != null) {
+            metrics.counter("robot.ingress.failures").increment();
+            LOG.error("MQTT ingress delivery failed deviceId={} error={}", id, failure.getClass().getSimpleName());
+            if (qos != 0) requestRedelivery();
+            return;
+        }
+        if (qos == 0) {
+            return;
+        }
+        try {
+            client.messageArrivedComplete(packetId, qos);
+            metrics.timer("robot.ingress.ack.latency").record(System.nanoTime() - arrived, TimeUnit.NANOSECONDS);
+        } catch (MqttException unavailable) {
+            metrics.counter("robot.ingress.failures").increment();
+            LOG.error("MQTT QoS acknowledgement failed deviceId={} error={}", id, unavailable.getClass().getSimpleName());
+            requestRedelivery();
+        }
+    }
+
+    private void requestRedelivery() {
+        resetting = true;
+        subscribed = false;
+        sessionGeneration++;
+        subscriptions.schedule(() -> resumePersistentSession(true), 1, TimeUnit.SECONDS);
+    }
+
+    private void resumePersistentSession(boolean disconnect) {
+        if (stopping) return;
+        try {
+            if (disconnect && client.isConnected()) client.disconnectForcibly(0, 1000, false);
+            resetting = false;
+            if (!client.isConnected()) client.connect(connectOptions);
+            attemptSubscribe();
+        } catch (MqttException unavailable) {
+            resetting = false;
+            LOG.warn("MQTT session recovery deferred error={}", unavailable.getClass().getSimpleName());
+            if (!stopping) {
+                subscriptions.schedule(() -> resumePersistentSession(false), 1, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    private void deliver(String topic, MqttMessage packet, long received, String id,
+                         boolean feedback, String suffix) {
         var pending = new IngressReceipt(directory, packet.getId());
+        long started = System.nanoTime();
+        long receiptNanos = 0;
+        long lookupNanos = 0;
+        long confirmNanos = 0;
         try {
             received = pending.receive(topic, packet.getPayload(), received);
+            receiptNanos = System.nanoTime() - started;
+            long lookupStarted = System.nanoTime();
             var reply = (byte[]) rabbit.convertSendAndReceive(Uplink.PROFILE, id);
+            lookupNanos = System.nanoTime() - lookupStarted;
             if (reply == null) {
                 throw new IllegalStateException("Device lookup timed out");
             }
             var profile = json.readValue(reply, Uplink.Profile.class);
             boolean full = env.getProperty("robot.uplink.full", Boolean.class, false);
-            if (feedback && (!full || isLegacyFeedback(packet.getPayload(), parts[3]))) {
-                forwardFeedback(packet.getPayload(), id, profile, parts[3], full, received);
+            if (feedback && (!full || isLegacyFeedback(packet.getPayload(), suffix))) {
+                forwardFeedback(packet.getPayload(), id, profile, suffix, full, received);
                 pending.complete();
                 return;
             }
@@ -188,21 +310,32 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
             var event = new Uplink(frame.messageId(), id, frame.messageType().name(), frame.timestamp(),
                     frame.sequence(), frame.traceId(), frame.schemaVersion(), frame.payload(), frame.protocolType(),
                     profile.credentialVersion(), received);
-            if (full) {
+            boolean telemetry = frame.messageType() == DeviceMessage.MessageType.TELEMETRY;
+            if (full && !telemetry) {
                 confirmed(Uplink.NORMALIZED, event, frame.messageId());
             }
             switch (frame.messageType()) {
                 case HEARTBEAT -> confirmed(Uplink.STATUS, event, frame.messageId());
                 case TELEMETRY -> {
+                    var receipts = new java.util.ArrayList<CorrelationData>(4);
+                    if (full) {
+                        receipts.add(sendForConfirmation(Uplink.NORMALIZED, event, frame.messageId()));
+                    }
                     if (frame.payload().containsKey("batteryLevel")) {
-                        confirmed(Uplink.STATUS, event, frame.messageId());
+                        receipts.add(sendForConfirmation(Uplink.STATUS, event, frame.messageId()));
                     }
                     if (env.getProperty("robot.telemetry.enabled", Boolean.class, false)) {
-                        confirmed(Uplink.TELEMETRY, event, frame.messageId());
+                        receipts.add(sendForConfirmation(Uplink.TELEMETRY, event, frame.messageId()));
                     }
                     if (env.getProperty("robot.alarm.enabled", Boolean.class, false)) {
-                        confirmed(Uplink.ALARM, event, frame.messageId());
+                        receipts.add(sendForConfirmation(Uplink.ALARM, event, frame.messageId()));
                     }
+                    // These consumers are independent. Retain the MQTT receipt until all confirms arrive.
+                    long confirmStarted = System.nanoTime();
+                    for (var receipt : receipts) {
+                        awaitConfirmation(receipt);
+                    }
+                    confirmNanos = System.nanoTime() - confirmStarted;
                 }
                 case COMMAND_ACK, COMMAND_RESULT -> {
                     if (env.getProperty("robot.command.enabled", Boolean.class, false)) {
@@ -213,6 +346,11 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
                 }
                 default -> { }
             }
+            long totalNanos = System.nanoTime() - started;
+            metrics.timer("robot.ingress.delivery").record(totalNanos, TimeUnit.NANOSECONDS);
+            metrics.timer("robot.ingress.receipt").record(receiptNanos, TimeUnit.NANOSECONDS);
+            metrics.timer("robot.ingress.profile").record(lookupNanos, TimeUnit.NANOSECONDS);
+            metrics.timer("robot.ingress.confirm").record(confirmNanos, TimeUnit.NANOSECONDS);
             pending.complete();
             metrics.counter("robot.ingress.published").increment();
             if (env.getProperty("robot.websocket.enabled", Boolean.class, false)
@@ -220,8 +358,11 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
                         || frame.messageType() == DeviceMessage.MessageType.DEVICE_STATUS
                         || frame.messageType() == DeviceMessage.MessageType.TELEMETRY)) {
                 try {
-                    rabbit.send(Uplink.LIVE, MessageBuilder.withBody(json.writeValueAsBytes(event))
+                    String liveQueue = LiveQueues.destination(env.getProperty("robot.websocket.partitioned",
+                            Boolean.class, false), id);
+                    rabbit.send(liveQueue, MessageBuilder.withBody(json.writeValueAsBytes(event))
                             .setDeliveryMode(MessageDeliveryMode.NON_PERSISTENT).build());
+                    metrics.counter("robot.ingress.live.published").increment();
                 } catch (org.springframework.amqp.AmqpException unavailable) {
                     metrics.counter("robot.ingress.live.dropped").increment();
                 }
@@ -230,7 +371,9 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
         } catch (Exception failure) {
             metrics.counter("robot.ingress.failures").increment();
             LOG.error("MQTT delivery incomplete deviceId={} error={}", id, failure.getClass().getSimpleName());
-            throw failure;
+            // Propagate to the QoS 1 callback so the receipt stays and EMQX redelivers.
+            throw failure instanceof RuntimeException runtime
+                    ? runtime : new IllegalStateException("MQTT delivery incomplete", failure);
         }
     }
 
@@ -284,16 +427,26 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
     }
 
     private void confirmed(String queue, Object event, String messageId) throws Exception {
+        awaitConfirmation(sendForConfirmation(queue, event, messageId));
+    }
+
+    private CorrelationData sendForConfirmation(String queue, Object event, String messageId)
+            throws com.fasterxml.jackson.core.JsonProcessingException {
         var receipt = new CorrelationData();
         rabbit.send(queue, MessageBuilder.withBody(json.writeValueAsBytes(event))
                 .setMessageId(messageId).setDeliveryMode(MessageDeliveryMode.PERSISTENT).build(), receipt);
+        return receipt;
+    }
+
+    private void awaitConfirmation(CorrelationData receipt) throws Exception {
         if (!receipt.getFuture().get(5, TimeUnit.SECONDS).isAck() || receipt.getReturned() != null) {
-            throw new IllegalStateException("Unconfirmed command feedback");
+            throw new IllegalStateException("Unconfirmed RabbitMQ publication");
         }
     }
 
     @Override
-    public void connectionLost(Throwable cause) {
+    public synchronized void connectionLost(Throwable cause) {
+        sessionGeneration++;
         subscribed = false;
         LOG.warn("MQTT disconnected");
     }
@@ -303,6 +456,9 @@ final class MqttIngress implements ApplicationRunner, MqttCallbackExtended, Heal
 
     @PreDestroy
     void stop() throws MqttException {
+        stopping = true;
+        subscriptions.shutdownNow();
+        dispatcher.close();
         if (client != null) {
             client.disconnectForcibly(0, 1000, client.isConnected());
             client.close(true);

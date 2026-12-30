@@ -39,4 +39,13 @@ class PatrolTasksTest {
                 anyInt(), any(), anyBoolean());
         verifyNoInteractions(routes, resources);
     }
+
+    @Test
+    void taskCountDelegatesToRepository() {
+        var repository = mock(PatrolTaskRepository.class);
+        when(repository.countTasksByStatus("COMPLETED")).thenReturn(4L);
+        var tasks = new PatrolTasks(repository, mock(PatrolRoutes.class), mock(PatrolResources.class),
+                new ObjectMapper(), Clock.fixed(BASE, ZoneOffset.UTC));
+        assertEquals(4L, tasks.taskCount("COMPLETED"));
+    }
 }

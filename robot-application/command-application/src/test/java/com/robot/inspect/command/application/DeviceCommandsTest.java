@@ -51,6 +51,16 @@ class DeviceCommandsTest {
     }
 
     @Test
+    void timeoutCountSeparatesPubackAndDeviceAckStages() {
+        var repository = mock(CommandRepository.class);
+        when(repository.countTimeouts(false)).thenReturn(2L);
+        when(repository.countTimeouts(true)).thenReturn(1L);
+        var commands = new DeviceCommands(repository, new ObjectMapper(), Clock.fixed(NOW, ZoneOffset.UTC), 30, 3);
+        assertEquals(2L, commands.timeoutCount(false));
+        assertEquals(1L, commands.timeoutCount(true));
+    }
+
+    @Test
     void enqueueWritesCommandAndOutboxTogether() throws Exception {
         var repository = mock(CommandRepository.class);
         var body = new ObjectMapper().readTree("{\"payload\":{}}");

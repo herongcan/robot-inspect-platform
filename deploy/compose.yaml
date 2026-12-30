@@ -56,6 +56,7 @@ services:
       EMQX_NODE__NAME: emqx@emqx
       EMQX_NODE__COOKIE: ${EMQX_COOKIE:?required}
       EMQX_DASHBOARD__DEFAULT_PASSWORD: ${EMQX_DASHBOARD_PASSWORD:?required}
+      EMQX_MQTT__MAX_INFLIGHT: "${ROBOT_EMQX_MAX_INFLIGHT:-32}"
     ports:
       - "127.0.0.1:${MQTTS_PORT:-18883}:8883"
       - "127.0.0.1:${EMQX_API_PORT:-18083}:18083"

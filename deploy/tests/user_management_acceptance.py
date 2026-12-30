@@ -13,10 +13,39 @@ class UserManagementAcceptance(unittest.TestCase):
     raw_api = DeviceAcceptance.raw_api
     login = DeviceAcceptance.login
 
+    def check_password_boundaries(self, admin):
+        cases = (
+            ('points7', '巡' * 7, 400),
+            ('points8', '巡' * 8, 200),
+            ('bytes72', '巡' * 24, 200),
+            ('bytes73', '巡' * 24 + 'a', 400),
+        )
+        for username, password, expected in cases:
+            with self.subTest(username=username):
+                self.api('POST', 'users', admin, dict(username=username, password=password,
+                                                    roles=['VIEWER']), expected=expected)
+                if expected == 200:
+                    login = self.api('POST', 'auth/login', None, dict(username=username, password=password))
+                    self.assertTrue(login['accessToken'])
+                    self.assertNotIn('refreshToken', login)
+        self.assertEqual('2', self.sql(
+            "SELECT count(*) FROM sys_user WHERE username IN ('points7','points8','bytes72','bytes73')"))
+
     def test_management(self):
         self.sensitive = []
         with self.app(self.secret) as self.origin:
             admin = self.login(self.admin)
+            self.sql('RENAME TABLE sys_user TO user_lookup_outage')
+            try:
+                self.api('POST', 'maps', admin, dict(mapCode='blocked-write', mapName='Blocked write'),
+                         expected=500)
+                self.assertEqual('0', self.sql("SELECT COUNT(*) FROM robot_map WHERE map_code='blocked-write'"))
+                self.assertEqual('1', self.sql(
+                    "SELECT COUNT(*) FROM sys_audit_log WHERE action_code='AUTHENTICATE' "
+                    "AND outcome='FAILED' AND reason_code='UNAVAILABLE'"))
+            finally:
+                self.sql('RENAME TABLE user_lookup_outage TO sys_user')
+            self.api('GET', 'auth/me', admin)
             body = dict(username='worker', password=self.secret, roles=['VIEWER','OPERATOR'])
             self.api('POST','users',None,body,expected=401)
             user = self.api('POST','users',admin,body)
@@ -34,8 +63,14 @@ class UserManagementAcceptance(unittest.TestCase):
             self.api('POST','devices/missing/commands',worker,{},expected=400)
             self.api('POST',path+'/assign-role',admin,dict(roles=['OPERATOR','VIEWER']))
             self.api('GET','auth/me',worker)
+            self.api('POST', path+'/assign-role', admin, dict(roles=['ADMIN','OPERATOR','VIEWER']))
+            self.api('GET', 'users', worker, expected=401)
+            elevated = self.login('worker')
+            self.assertEqual(set(self.api('GET', 'auth/me', elevated)['roles']),
+                             {'ADMIN', 'OPERATOR', 'VIEWER'})
+            self.api('GET', 'users', elevated)
             self.api('POST',path+'/assign-role',admin,dict(roles=['VIEWER']))
-            self.api('GET','auth/me',worker,expected=401)
+            self.api('GET','auth/me',elevated,expected=401)
             viewer = self.login('worker')
             self.api('POST','devices/missing/commands',viewer,{},expected=403)
             self.api('POST',path+'/disable',admin)
@@ -50,6 +85,7 @@ class UserManagementAcceptance(unittest.TestCase):
             self.assertEqual(count['total'],2)
             self.assertEqual(len(count['records']),1)
             self.assertNotIn('password',str(count).lower())
+            self.check_password_boundaries(admin)
             second = self.api('POST','users',admin,dict(username='second',password=self.secret,roles=['ADMIN']))
             other = self.login('second')
             me = self.api('GET','auth/me',admin)['userId']

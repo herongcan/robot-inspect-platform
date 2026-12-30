@@ -79,6 +79,10 @@ class HeartbeatAcceptance(unittest.TestCase):
                                     'HeartbeatScenario', config], stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, text=True)
         def command(action):
+            if action == 'crash':
+                process.kill()
+                process.wait(timeout=15)
+                return
             if action:
                 print(action, file=process.stdin, flush=True)
             self.assertTrue(select.select([process.stdout], [], [], 15)[0])

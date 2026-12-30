@@ -36,6 +36,8 @@ public interface CommandRepository {
 
     long countCommands();
 
+    long countTimeouts(boolean brokerAckPresent);
+
     List<StoredCommand> listCommands(int limit, long offset);
 
     Optional<String> protocolType(String deviceId);

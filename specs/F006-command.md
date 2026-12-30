@@ -6,7 +6,7 @@
 
 - 任务不存在或设备归属不符时拒绝提交，指令和 Outbox 均不新增。任一写入失败时整体回滚。同键同参返回原 commandId，异参返回 409。
 - 已过期的新请求返回 400。待发送指令过期进入 TIMEOUT，过期或租约失效不得发布。重启后可恢复过期认领，发布结果未知时沿用原 commandId。
-- 两种协议均以 Broker PUBACK 推进 DISPATCHED，合法设备 ACK 推进 ACCEPTED。早到的应用反馈须等 PUBACK，重复结果不得重复写入终态。
+- 两种协议均以 Broker PUBACK 将指令推进至 SENT、任务推进至 DISPATCHED。合法设备 ACK 将指令推进至 ACKED、任务推进至 ACCEPTED。早到的应用反馈须等 PUBACK，重复结果不得重复写入终态。
 - Q2 设备 ACK 默认等待 15 秒，超时后按原 commandId 指数退避重试，首次发送后最多重试 3 次，耗尽进入 TIMEOUT。等待时间和重试次数可配置。
 - 沿用 MQTT 3.1.1、设备 ACL、状态矩阵及职责边界。
 - 范围外 调度评分及遥测持久化。

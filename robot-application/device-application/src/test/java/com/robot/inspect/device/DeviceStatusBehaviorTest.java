@@ -49,6 +49,16 @@ class DeviceStatusBehaviorTest {
     }
 
     @Test
+    void availabilityClampsOnlineToActiveAndSplitsOffline() {
+        var repository = new FakeRepository();
+        repository.availability = new DeviceStatusRepository.AvailabilityRow(3, 2);
+        var status = new DeviceStatus(repository, Optional.empty(), clock, 30);
+        assertEquals(new DeviceStatus.Availability(2, 0), status.availability());
+        repository.availability = new DeviceStatusRepository.AvailabilityRow(1, 3);
+        assertEquals(new DeviceStatus.Availability(1, 2), status.availability());
+    }
+
+    @Test
     void telemetryValidatesThenReservesAndUpdates() {
         var repository = new FakeRepository();
         var status = new DeviceStatus(repository, Optional.empty(), clock, 30);
@@ -88,6 +98,7 @@ class DeviceStatusBehaviorTest {
         Optional<GateRow> gate = Optional.empty();
         Optional<StateRow> state = Optional.empty();
         Optional<SnapshotRow> snapshot = Optional.empty();
+        AvailabilityRow availability = new AvailabilityRow(0, 0);
         boolean loaded;
         boolean reserved;
         boolean reserveResult;
@@ -111,6 +122,11 @@ class DeviceStatusBehaviorTest {
         public Optional<StateRow> loadState(String id) {
             loaded = true;
             return state;
+        }
+
+        @Override
+        public AvailabilityRow availability(long sinceMillis, long nowMillis) {
+            return availability;
         }
 
         @Override

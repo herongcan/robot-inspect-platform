@@ -21,6 +21,7 @@ public class DeviceStatus {
     }
 
     public record State(int generation, long revision, long sequence, long received, Integer battery) {}
+    public record Availability(long online, long offline) {}
     public interface Cache {
         Optional<State> get(String id);
         void put(String id, State state, long deadline);
@@ -68,6 +69,13 @@ public class DeviceStatus {
         boolean online = state.generation() == gate.generation() && state.received() > 0
                 && state.received() <= now && now - state.received() < timeout.toMillis();
         return new View(id, online ? "ONLINE" : "OFFLINE", gate.running());
+    }
+
+    public Availability availability() {
+        long now = clock.millis();
+        var row = repository.availability(now - timeout.toMillis(), now);
+        long online = Math.max(0, Math.min(row.online(), row.active()));
+        return new Availability(online, Math.max(0, row.active() - online));
     }
 
     public State refresh(String id) {

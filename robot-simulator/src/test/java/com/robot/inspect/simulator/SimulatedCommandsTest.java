@@ -23,6 +23,114 @@ class SimulatedCommandsTest {
     @TempDir Path directory;
 
     @Test
+    void rejectsInvalidPatrolBeforeAcknowledgingOrPersistingIt() throws Exception {
+        var device = device();
+        var executions = new AtomicInteger();
+        var client = new RecordingClient(new AtomicInteger());
+        var commands = new SimulatedCommands(config(device), device, (type, payload) -> {
+            executions.incrementAndGet();
+            return JSON.createObjectNode().put("success", true);
+        });
+        var invalid = JSON.createObjectNode().put("cid", ID).put("id", DEVICE)
+                .put("kind", "PATROL").put("exp", System.currentTimeMillis() + 60_000);
+        invalid.putObject("body").putArray("points").addObject().put("pointId", "first").put("x", 1);
+        commands.receive(client, JSON.writeValueAsBytes(invalid));
+        assertEquals(0, client.acknowledged.get());
+        assertEquals(0, executions.get());
+        commands.receive(client, frame());
+        assertEquals(1, client.acknowledged.get());
+        assertEquals(1, executions.get());
+    }
+
+    @Test
+    void configuredPointFailureIsReportedAfterAcceptingPatrol() throws Exception {
+        var settings = JSON.valueToTree(config(device()));
+        ((com.fasterxml.jackson.databind.node.ObjectNode) settings.path("devices").get(0))
+                .put("failPointId", "second");
+        Path file = directory.resolve("config.json");
+        JSON.writeValue(file.toFile(), settings);
+        var config = SimulatorConfig.load(file);
+        var client = new RecordingClient(new AtomicInteger());
+        var patrol = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.readTree(frame());
+        patrol.put("kind", "PATROL");
+        var points = patrol.putObject("body").putArray("points");
+        points.addObject().put("pointId", "first").put("x", 1).put("y", 2);
+        points.addObject().put("pointId", "second").put("x", 4).put("y", 6);
+
+        new SimulatedCommands(config, config.devices().getFirst())
+                .receive(client, JSON.writeValueAsBytes(patrol));
+
+        assertEquals(1, client.acknowledged.get());
+        var result = JSON.readTree(client.result).path("body");
+        assertFalse(result.required("success").booleanValue());
+        assertEquals("second", result.required("failedPointId").textValue());
+    }
+
+    @Test
+    void suppressesOnlyTheFirstApplicationAckAndReplaysThePersistedResult() throws Exception {
+        var settings = JSON.valueToTree(config(device()));
+        ((com.fasterxml.jackson.databind.node.ObjectNode) settings.path("devices").get(0))
+                .put("suppressFirstAck", true);
+        Path file = directory.resolve("config.json");
+        JSON.writeValue(file.toFile(), settings);
+        var config = SimulatorConfig.load(file);
+        var deliveries = new AtomicInteger();
+        var client = new RecordingClient(deliveries);
+        var executions = new AtomicInteger();
+        var commands = new SimulatedCommands(config, config.devices().getFirst(), (type, payload) -> {
+            executions.incrementAndGet();
+            return JSON.createObjectNode().put("success", true);
+        });
+
+        byte[] request = frame();
+        commands.receive(client, request);
+        assertEquals(0, client.acknowledged.get());
+        assertEquals(1, deliveries.get());
+        commands.receive(client, request);
+        assertEquals(1, client.acknowledged.get());
+        assertEquals(2, deliveries.get());
+        assertEquals(1, executions.get());
+    }
+
+    @Test
+    void executionInterruptedBeforeSavingResultRemainsUnresolvedOnRestart() throws Exception {
+        var device = device();
+        var config = config(device);
+        var client = new RecordingClient(new AtomicInteger());
+        var interrupted = new SimulatedCommands(config, device, (type, payload) -> {
+            throw new IllegalStateException("Execution interrupted");
+        });
+        byte[] request = frame();
+        assertThrows(IllegalStateException.class, () -> interrupted.receive(client, request));
+        var recovered = new SimulatedCommands(config, device, (type, payload) -> {
+            fail("Uncertain execution must not run again");
+            return null;
+        });
+        recovered.resume(client);
+        recovered.receive(client, request);
+        assertEquals(1, client.acknowledged.get());
+        assertEquals(0, client.delivered.get());
+    }
+
+    @Test
+    void expiredAcceptedCommandDoesNotStartDuringRecovery() throws Exception {
+        var device = device();
+        var config = config(device);
+        var client = new RecordingClient(new AtomicInteger());
+        var commands = new SimulatedCommands(config, device, (type, payload) -> {
+            fail("An expired pending command must not start");
+            return null;
+        });
+        var accepted = (com.fasterxml.jackson.databind.node.ObjectNode) JSON.readTree(frame());
+        accepted.put("exp", System.currentTimeMillis() - 1000);
+        Path state = directory.resolve("commands")
+                .resolve(java.util.HexFormat.of().formatHex(DEVICE.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        JSON.writeValue(state.resolve(ID + ".accepted").toFile(), JSON.createObjectNode().set("frame", accepted));
+        commands.resume(client);
+        assertEquals(0, client.acknowledged.get());
+    }
+
+    @Test
     void duplicateAndRestartedCommandsExecuteOnceAndPersistResult() throws Exception {
         var device = device();
         var config = config(device);
@@ -76,6 +184,8 @@ class SimulatedCommandsTest {
 
     private static final class RecordingClient extends MqttClient {
         private final AtomicInteger delivered;
+        private final AtomicInteger acknowledged = new AtomicInteger();
+        private byte[] result;
 
         private RecordingClient(AtomicInteger delivered) throws MqttException {
             super("tcp://localhost:1", "test-" + UUID.randomUUID());
@@ -85,7 +195,10 @@ class SimulatedCommandsTest {
         @Override
         public void publish(String topic, byte[] payload, int qos, boolean retained) throws MqttException {
             if (topic.endsWith("/command/result")) {
+                result = payload;
                 delivered.incrementAndGet();
+            } else if (topic.endsWith("/command/ack")) {
+                acknowledged.incrementAndGet();
             }
         }
     }

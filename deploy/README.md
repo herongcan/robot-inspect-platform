@@ -154,3 +154,57 @@ python3 -B deploy/tests/dispatch_acceptance.py -v
 平台和网关设置 `ROBOT_WEBSOCKET_ENABLED=true`。状态与遥测由独立 RabbitMQ 队列推送，告警在平台事务提交后推送。平台默认最多 128 个会话，每会话缓冲 32 条消息，可用 `ROBOT_WEBSOCKET_MAX_SESSIONS` 和 `ROBOT_WEBSOCKET_BUFFER` 配置。单帧最多 64 KiB，满缓冲关闭该连接。连接者需以 Authorization Bearer 握手，可加 `deviceId` 精确筛选。重连重新认证，在线流不回放。公网部署使用 TLS 和信任的同源反代。
 
 在独立 Compose 项目启动 RabbitMQ，打包后执行 `python3 -B deploy/tests/websocket_acceptance.py -v`。夹具自建 MySQL 8，调用真实 WebSocket 客户端验证会话与推送路径。
+
+## G6-01 · 端到端验收
+
+用独占 Compose 项目启动 EMQX、RabbitMQ、Redis、TDengine。若本机已有实例，设置独立的 `MQTTS_PORT`、`EMQX_API_PORT`、`AMQP_PORT`、`RABBITMQ_MANAGEMENT_PORT`、`REDIS_PORT`、`TD_PORT`，启动和脚本使用同组端口。传入测试 TDengine 的 `ROBOT_TELEMETRY_USER`、`ROBOT_TELEMETRY_PASSWORD`；脚本自建一次性 MySQL 8。
+
+- Java 21 `mvn -o -B -ntp clean verify`：184 项通过，零失败、错误、跳过。
+- `python3 -B deploy/tests/end_to_end_acceptance.py -v`：1/1 通过，基线 `4b4ffbe` 加端到端夹具。真实登录、双协议注册、计划触发、分配、双 ACK、两条巡检记录样本对账、TDengine 历史、Redis 最新值、告警触发恢复、四步人工处理及 WebSocket 推送在同一环境实测。脚本输出计划、任务、设备、点位、指令、记录、规则和告警标识。
+- 同一执行者独立复验，使用新环境和新应用进程；G6-02 的故障矩阵、资源释放与指标未纳入本次正向验收。
+
+## G6-02 · 故障恢复
+
+仅此隔离故障验收叠加 `deploy/compose.acceptance.yaml`，把 Broker 重投周期设为 3 秒以缩短故障探测等待。基础部署不加载该覆盖层。使用独占 Compose 项目启动 EMQX、RabbitMQ、Redis、TDengine，并显式使用与开发实例不同的端口。`fault_recovery_acceptance.py` 只接受 `robot-g602*` 项目名，脚本自建一次性 MySQL 8；不要指向共享实例或已有开发卷。若本机没有 `jdk-21`，可用已安装的 JDK 21 设置 `JAVA_HOME`（例如 IntelliJ IDEA 自带 JBR 21）。
+
+```sh
+export G602_PROJECT="robot-g602$(date +%s)"
+export MYSQL_PORT=23306 REDIS_PORT=26379 AMQP_PORT=25673 RABBITMQ_MANAGEMENT_PORT=35673 TD_PORT=26041 MQTTS_PORT=28883 EMQX_API_PORT=28083
+export ROBOT_TELEMETRY_USER=root ROBOT_TELEMETRY_PASSWORD=taosdata
+export JAVA_HOME='/Applications/IntelliJ IDEA.app/Contents/jbr/Contents/Home'
+export EMQX_REPOSITORY=docker.m.daocloud.io/emqx/emqx
+docker compose -p "$G602_PROJECT" --env-file deploy/runtime/local.env -f deploy/compose.yaml -f deploy/compose.acceptance.yaml up -d --pull never --wait
+mvn -o -B -ntp clean verify
+python3 -B deploy/tests/fault_recovery_acceptance.py -v
+mvn -o -B -ntp clean verify
+docker compose -p "$G602_PROJECT" --env-file deploy/runtime/local.env -f deploy/compose.yaml -f deploy/compose.acceptance.yaml down -v
+```
+
+G6-01 的双协议端到端正向链路沿用前序证据。G6-02 复用接管时的故障矩阵，由同一执行者在新隔离栈、全新 MySQL 8 数据和新应用进程中独立复跑，补齐当前源码基线的故障与资源证据。构建在源码副本中执行，以保留工作区已有的 Maven 产物。
+
+| 类别 | 注入与场景 | 恢复判据与实测结果 |
+| --- | --- | --- |
+| 重复 | 重放相同 `messageId` 心跳；同计划同毫秒并发触发；同 `Idempotency-Key` 并发创建指令；重复终态反馈 | 重复心跳收据仅 1 条、水位不回退；同毫秒触发仅 1 个任务；同键仅 1 个 `commandId`；重复 RESULT/ACK 不覆盖终态 |
+| 乱序 | 旧序号/旧事件心跳与遥测；旧序号恢复样本；先 RESULT 后 ACK 的指令反馈 | 旧包被忽略；遥测最新值保持 77；告警旧恢复样本被忽略、新恢复样本生效；早到 RESULT 在 PUBACK/ACK 后收敛为 `SUCCESS` |
+| 超时 | 设备不回应答（PUBACK 已确认）；EMQX 停止时下发指令（无 PUBACK） | 设备 ACK 超时：原 `commandId` 送达 4 次、`retry_count=3`、`device_ack_at IS NULL`、`TIMEOUT`；PUBACK 超时：`broker_ack_at IS NULL`、`TIMEOUT`；两类指标分别递增 |
+| 断网 | 设备断开重连；Redis 重启；RabbitMQ `stop_app/start_app`；EMQX 停止/启动；网关重启 | 设备离线后重连恢复 `ONLINE`；Redis 重启后状态回源不误报；网关记录 RabbitMQ 交付失败，故障期间水位保持 220，恢复后 QoS1 重投推进至 221 并排空队列；EMQX 恢复后网关重新订阅、设备重连 |
+| 服务重启 | 设备 A 离线时创建待调度任务，重启平台；随后重启网关与 EMQX | 平台重启后任务仍 `PENDING`，设备恢复后自动分配并完成，`broker_ack_at`/`device_ack_at` 均存在、记录 1 条、占用释放；网关重启期间序号持续增长并追平 |
+| 队列积压 | 持有设备行锁阻塞状态消费者，经真实 MQTT 发送 25 帧心跳 | `robot.ingress.status` 观察到 29 条，解锁后排空为 0，收据 25 条、水位推进到 124；积压指标先 >0 后回到 0 |
+| 并发调度 | 两个未来调度时刻任务同时 HTTP `dispatch` 争抢同一设备 | 仅一个 200、另一个 409；胜者完成、败者取消；占用为 0，Redis `robot:dispatch:*` 锁为空 |
+| 越权 | 匿名/伪造令牌、VIEWER 写设备/任务/指令、OPERATOR 写告警规则、VIEWER/OPERATOR 读指标、无令牌/非法令牌 WS 握手、设备跨设备发布与通配订阅 | HTTP 401/403、WS 401 且合法握手 101 后连接指标 1→0；设备越权被 EMQX 拒绝且对照设备在线；业务表行数前后一致 |
+| 资源与指标 | 全部故障恢复后核对线程、文件句柄、连接、事务、锁与队列；核对关键 Prometheus 指标 | 线程 56→56、打开文件 67→67、Rabbit 通道 9→10（有界）、Hikari/JDBC 活动连接 0、`innodb_trx=0`、队列 0、调度锁 0；`robot_devices_online=2`、`robot_status_accepted_total=80`、`robot_status_ignored_total` 与 `robot_commands_timeout_total{stage=device_ack}` 在重启前阶段验证递增、`robot_commands_timeout_total{stage=puback}=1`、`robot_tasks_terminal_total{status=COMPLETED}=4`、`robot_alarms_active=0`、`robot_websocket_connections=0` |
+
+### 验收证据
+
+- 基线为 Git `4b4ffbe8148c27008c17883a2d108efc05ceedd6` 加接管时的工作区差异。证据范围为 Maven 项目及部署源码，包含两份未跟踪的验收脚本。按路径排序汇总各文件的 SHA-256 与路径，排除构建产物、Markdown 和本地运行配置，汇总 SHA-256 为 `1de43ca75b36fe641f6f9c8b6e5243eed57e7a34d515799ace8991860d0576f4`。
+- `python3 -B deploy/tests/fault_recovery_acceptance.py -v` 实测 1 组通过，0 失败、错误和跳过。网关重启后对照设备 B 的序号由 236 推进到 254。EMQX 恢复后两设备重新在线，随后巡检完成且仅有一条关联巡检记录。表中结果为本次复跑的证据摘要。
+- Java 21.0.9 `mvn -o -B -ntp clean verify` 在故障矩阵结束后完成，187 项通过，0 失败、错误和跳过。架构门禁与字节码、Maven 依赖 Ratchet 均已执行。
+- 复验未发现矩阵内未决故障。接管工作区已有网关重订阅修复，本次通过停止并启动 EMQX，核对健康恢复、设备重新在线及巡检完成。网关连接数、接入 TPS、失败计数的直接采集、离线设备指标数值及生产容量未单独验证。网关恢复观察使用健康端点和脱敏日志，平台资源检查使用 Prometheus、数据库、Redis 和 RabbitMQ。
+
+## G6-03 · 网关指标和模拟器故障
+
+网关使用 `ROBOT_GATEWAY_METRICS_ENABLED=true` 启用独立采集监听，只绑定 `127.0.0.1`，端口由 `ROBOT_GATEWAY_METRICS_PORT` 设置，默认 9082。为同一网络命名空间的采集器注入独立的 `ROBOT_GATEWAY_METRICS_USERNAME` 和 `ROBOT_GATEWAY_METRICS_PASSWORD`，用 HTTP Basic 读取 `/actuator/prometheus`。业务监听继续提供原健康检查。接入 TPS 从 `robot_ingress_published_total` 的采样速率计算，交付失败用 `robot_ingress_failures_total` 计数；`robot_ingress_received_total` 与 `robot_ingress_live_published_total` 分别记录入站回调与实时推送投递，另有 `robot_ingress_delivery`、`robot_ingress_receipt`、`robot_ingress_profile`、`robot_ingress_confirm`、`robot_ingress_ack_latency` 阶段计时以及 `robot_ingress_active` 和 `robot_ingress_queue_depth` 饱和指标。
+
+容量参数均为有界可配置：网关 `robot.ingress.shards` 默认 24、`robot.ingress.queue.capacity` 默认 256、`robot.ingress.batch.size` 默认 24；Paho 启用手动 ACK，仅在 RabbitMQ 发布确认后显式发送 QoS 1 PUBACK，失败不确认以保留 MQTT 重投。平台 `ROBOT_DB_POOL_SIZE` 默认 64，与 `robot.uplink.status.concurrency`（16）、`robot.uplink.normalized.concurrency`（16）、`robot.uplink.alarm.concurrency`（4）、`robot.uplink.profile.concurrency`（4）配套，避免连接池排队拖慢入站档案查询；同设备顺序仍由 MySQL 行锁、水位条件与 Redis 单调写入保证。
+
+模拟器的 `devices` 项可选 `failPointId`、`suppressFirstAck` 或 `firstAckDelayMillis`。点位故障只影响包含该点位的指令。ACK 抑制与延迟互斥，仅影响该设备启动后的首条新指令，延迟上限 10000 毫秒。用正常配置重新启动可复位故障。若存在执行标记而缺少已存结果，重启及原指令重投保留未决状态，按日志中的设备和指令标识人工核实。

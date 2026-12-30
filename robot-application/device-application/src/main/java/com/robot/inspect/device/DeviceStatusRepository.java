@@ -7,12 +7,15 @@ public interface DeviceStatusRepository {
     record GateRow(int generation, long revision, String runningStatus, boolean active) {}
     record StateRow(int generation, long revision, long sequence, long receivedMillis, Integer battery) {}
     record SnapshotRow(int generation, String messageId, long sequence, long eventMillis, long receivedMillis) {}
+    record AvailabilityRow(long online, long active) {}
 
     Optional<RegistrationRow> findRegistration(String id);
 
     Optional<GateRow> findGate(String id);
 
     Optional<StateRow> loadState(String id);
+
+    AvailabilityRow availability(long sinceMillis, long nowMillis);
 
     boolean reserveReceipt(String id, int generation, String messageId, long receivedMillis);
 

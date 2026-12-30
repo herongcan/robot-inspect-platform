@@ -51,7 +51,8 @@ public class TelemetryDelivery {
         return factory;
     }
 
-    @RabbitListener(queues = Uplink.TELEMETRY, containerFactory = "telemetryBatchFactory")
+    @RabbitListener(queues = Uplink.TELEMETRY, containerFactory = "telemetryBatchFactory",
+            concurrency = "${robot.uplink.telemetry.concurrency:1}")
     public void consume(List<org.springframework.amqp.core.Message> messages) throws java.io.IOException {
         var events = new ArrayList<Uplink>(messages.size());
         for (var message : messages) {

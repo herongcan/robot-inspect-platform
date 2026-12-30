@@ -62,7 +62,7 @@ class AuthenticationAcceptance(unittest.TestCase):
                       sql=query+';\n')
 
     @contextlib.contextmanager
-    def app(self,admin_password=None):
+    def app(self,admin_password=None,on_ready=None):
         env={k:v for k,v in os.environ.items() if k in ('PATH','JAVA_HOME','HOME','TMPDIR','LANG')}
         env.update(MYSQL_PASSWORD=self.pwd,MYSQL_PORT=self.port,ROBOT_JWT_SECRET=self.signing)
         env.update(getattr(self, 'extra_env', {}))
@@ -94,6 +94,8 @@ class AuthenticationAcceptance(unittest.TestCase):
                     if self.sql('SELECT count(*) FROM sys_user')!='0':
                         break
                     time.sleep(.1)
+            if on_ready is not None:
+                on_ready(process)
             yield origin
         finally:
             process.terminate()
@@ -205,10 +207,17 @@ class AuthenticationAcceptance(unittest.TestCase):
         print('Real HTTP: 3 roles, 401/403, expiry, revocation, redaction, login audit rollback verified')
 
     def test_bootstrap(self):
+        migration_dir = ROOT / 'deploy/mysql/migration'
+        versions = sorted(int(path.name.split('__', 1)[0][1:])
+                          for path in migration_dir.glob('V*__*.sql'))
+        expected_history = ','.join(map(str, versions))
+        history_sql = ("SELECT GROUP_CONCAT(CONCAT(version, ':', success) ORDER BY installed_rank) "
+                       "FROM flyway_schema_history WHERE version IS NOT NULL")
+        expected_success = ','.join(f'{version}:1' for version in versions)
         with self.app():
             self.assertEqual('0',self.sql('SELECT count(*) FROM sys_user'))
             self.assertEqual('3',self.sql('SELECT count(*) FROM sys_role'))
-            self.assertEqual('1,2,3,4',self.sql("SELECT GROUP_CONCAT(version ORDER BY installed_rank) FROM flyway_schema_history WHERE success=1 AND version IN ('1','2','3','4')"))
+            self.assertEqual(expected_success, self.sql(history_sql))
         self.sql("RENAME TABLE sys_audit_log TO audit_outage")
         with self.assertRaisesRegex(RuntimeError,'bootstrap failed|exited during startup'):
             with self.app(self.secret):
@@ -223,12 +232,14 @@ class AuthenticationAcceptance(unittest.TestCase):
             old=self.sql('SELECT password_hash FROM sys_user')
             self.assertTrue(old.startswith('$2') and len(old)==60)
         with self.app(secrets.token_hex(24)) as origin:
+            self.assertEqual(expected_success, self.sql(history_sql))
             self.assertEqual('1',self.sql('SELECT count(*) FROM sys_user_role'))
             self.assertEqual('1',self.sql('SELECT count(*) FROM sys_user'))
             self.assertTrue(old==self.sql('SELECT password_hash FROM sys_user'))
             self.assertEqual('1',self.sql("SELECT count(*) FROM sys_audit_log WHERE action_code='BOOTSTRAP_ADMIN'"))
 
             self.exercise_http(origin)
+        print(f'Flyway: fresh schema and restart validated versions {expected_history}')
 
 if __name__=='__main__':
     unittest.main()

@@ -118,6 +118,10 @@ public class DeviceCommands implements CommandDispatcher {
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND));
     }
 
+    public long timeoutCount(boolean brokerAckPresent) {
+        return repository.countTimeouts(brokerAckPresent);
+    }
+
     public PageResult<Command> list(PageRequest page) {
         return new PageResult<>(repository.countCommands(), repository.listCommands(page.pageSize(), page.offset())
                 .stream().map(this::convert).toList());

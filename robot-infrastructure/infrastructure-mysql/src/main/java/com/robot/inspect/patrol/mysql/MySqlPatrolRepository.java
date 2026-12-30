@@ -273,6 +273,13 @@ public class MySqlPatrolRepository implements PatrolResourceRepository, PatrolRo
     }
 
     @Override
+    public long countTasksByStatus(String status) {
+        Long value = jdbc.queryForObject("SELECT COUNT(*) FROM patrol_task WHERE task_status=?",
+                Long.class, status);
+        return value == null ? 0 : value;
+    }
+
+    @Override
     public long countTasks() {
         Long value = jdbc.queryForObject("SELECT COUNT(*) FROM patrol_task", Long.class);
         return value == null ? 0 : value;

@@ -34,6 +34,18 @@ public class MySqlDeviceStatusRepository implements DeviceStatusRepository {
     }
 
     @Override
+    public AvailabilityRow availability(long sinceMillis, long nowMillis) {
+        return jdbc.queryForObject("""
+                SELECT COALESCE(SUM(CASE WHEN heartbeat.received_ms > ? AND heartbeat.received_ms <= ? THEN 1 ELSE 0 END), 0),
+                       COUNT(*)
+                FROM robot_device device
+                LEFT JOIN device_heartbeat heartbeat ON heartbeat.device_id=device.device_id
+                    AND heartbeat.credential_version=device.credential_version
+                WHERE device.enabled AND device.credential_status='ACTIVE' AND device.pending_operation_id IS NULL
+                """, (row, index) -> new AvailabilityRow(row.getLong(1), row.getLong(2)), sinceMillis, nowMillis);
+    }
+
+    @Override
     public Optional<StateRow> loadState(String id) {
         return jdbc.query("""
                 SELECT device.credential_version,device.status_revision,heartbeat.heartbeat_sequence,
